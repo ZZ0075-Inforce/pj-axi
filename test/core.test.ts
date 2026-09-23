@@ -275,6 +275,49 @@ describe("update", () => {
     await expect(previewUpdates(client, [{ key: 7, fields: { assigned_to_id: 999 } }])).rejects.toThrow(/不能被指派/);
   });
 
+  describe("description_append", () => {
+    it("驗證：空白擋、不能和 description 同時給", () => {
+      expect(validateUpdatePlan({ targets: [{ key: 1, description_append: " 補充 " }] }).targets[0]!.fields).toEqual({ description_append: "補充" });
+      expect(() => validateUpdatePlan({ targets: [{ key: 1, description_append: " " }] })).toThrow(/是空的/);
+      expect(() => validateUpdatePlan({ targets: [{ key: 1, description: "x", description_append: "y" }] })).toThrow(/不能同時/);
+    });
+
+    const setup = (readBack?: (stored: string) => string) => {
+      let stored = "原文\r\n";
+      const { fetch, calls } = fakeFetch({
+        "GET /users/current.json": { body: { user: { id: 651, login: "ZZ0075" } } },
+        "GET /issue_statuses.json": { body: { issue_statuses: [] } },
+        "GET /issues/7.json": () => ({
+          body: { issue: { id: 7, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" }, description: readBack ? readBack(stored) : stored } },
+        }),
+        "PUT /issues/7.json": (call) => {
+          stored = (JSON.parse(String(call.init.body)) as { issue: { description: string } }).issue.description;
+          return { status: 204 };
+        },
+      });
+      return { client: createClient({ apiKey: "k", fetch }), calls };
+    };
+
+    it("預覽顯示含統一小標題的整段；apply 送 description＝原文＋補充段、不送 description_append 鍵", async () => {
+      const { client, calls } = setup();
+      const targets = [{ key: 7, fields: { notes: "n", description_append: "AI 補充\n第二行" } }];
+      const [p] = await previewUpdates(client, targets);
+      expect(p!.after.descriptionAppend).toMatch(/^h4\. ▼ \d{4}-\d{2}-\d{2} ZZ0075\r\n\r\nAI 補充\r\n第二行$/);
+      expect(calls.some((c) => c.method !== "GET")).toBe(false);
+      const { results } = await applyUpdates(client, targets);
+      const put = JSON.parse(String(calls.find((c) => c.method === "PUT")!.init.body)) as { issue: Record<string, unknown> };
+      expect(Object.keys(put.issue).sort()).toEqual(["description", "notes"]);
+      expect(String(put.issue.description)).toMatch(/^原文\r\n\r\nh4\. ▼ .+ ZZ0075\r\n\r\nAI 補充\r\n第二行$/);
+      expect(results[0]).toEqual({ key: 7, ok: true, changed: ["description_append", "notes"] });
+    });
+
+    it("讀回原文被動到 → notApplied: description_append", async () => {
+      const { client } = setup(() => "被別人改掉了");
+      const { results } = await applyUpdates(client, [{ key: 7, fields: { description_append: "x" } }]);
+      expect(results[0]).toMatchObject({ ok: false, notApplied: ["description_append"] });
+    });
+  });
+
   it("讀回全部生效 → ok: true", async () => {
     const { fetch } = fakeFetch({
       "PUT /issues/7.json": { status: 204 },
@@ -319,9 +362,9 @@ describe("uploads", () => {
     const block = buildDescriptionBlock({ date: "2026-09-23", login: "ZZ0075", text: "錯誤畫面\n第二行", filename: "a.png" });
 
     it("補充段：h4 標題、空行、文字（換成 CRLF）、嵌圖；沒文字就省略文字行；非圖片用 attachment:", () => {
-      expect(block).toBe("h4. ▼ 截圖補充 2026-09-23 ZZ0075\r\n\r\n錯誤畫面\r\n第二行\r\n!a.png!");
+      expect(block).toBe("h4. ▼ 2026-09-23 ZZ0075\r\n\r\n錯誤畫面\r\n第二行\r\n!a.png!");
       expect(buildDescriptionBlock({ date: "2026-09-23", login: "u", text: "  ", filename: "a.png" })).toBe(
-        "h4. ▼ 截圖補充 2026-09-23 u\r\n\r\n!a.png!",
+        "h4. ▼ 2026-09-23 u\r\n\r\n!a.png!",
       );
       expect(buildDescriptionBlock({ date: "d", login: "u", filename: "a.pdf" })).toMatch(/attachment:a\.pdf$/);
     });
@@ -360,7 +403,7 @@ describe("uploads", () => {
       await uploadToIssue(createClient({ apiKey: "k", fetch }), 5, new Uint8Array([1]), plan);
       const put = JSON.parse(String(calls.find((c) => c.method === "PUT")!.init.body)) as { issue: Record<string, unknown> };
       expect(Object.keys(put.issue).sort()).toEqual(["description", "uploads"]);
-      expect(String(put.issue.description).startsWith(original + "\r\n\r\nh4. ▼ 截圖補充")).toBe(true);
+      expect(String(put.issue.description).startsWith(original + "\r\n\r\nh4. ▼ 2026-09-23 u\r\n\r\n!a.png!")).toBe(true);
       expect(calls.filter((c) => c.method === "GET").length).toBe(2);
     });
 

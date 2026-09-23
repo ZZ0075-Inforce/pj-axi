@@ -8,6 +8,7 @@ export * from "./projects.ts";
 export * from "./time.ts";
 export * from "./activity.ts";
 export * from "./ref.ts";
+export * from "./description.ts";
 export * from "./uploads.ts";
 export * from "./gantt.ts";
 export * from "./planner.ts";

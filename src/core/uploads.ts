@@ -2,12 +2,13 @@
 //
 // 掛附件時有兩種「說明文字放哪」：
 // - notes（預設）：另開一則討論、末尾嵌圖。
-// - description：附加到概述最下方的補充段，**不動原有內容、不送 notes**。issue JSON 沒有
-//   lock_version，只能「讀最新→接上→整段寫回」，所以寫完一律讀回，確認原文完整保留。
+// - description：以統一小標題附加到概述最下方，**不動原有內容、不送 notes**
+//   （格式與讀回核對見 description.ts，AI 寫概述也走同一套）。
 
 import { type Client, LawpjError } from "./client.ts";
 import { todayLocal } from "./dates.ts";
-import { type Attachment, getIssue, normalizeAttachment, type RawAttachment } from "./issues.ts";
+import { appendDescription, buildAppendBlock } from "./description.ts";
+import { type Attachment, normalizeAttachment, type RawAttachment } from "./issues.ts";
 
 export type UploadToken = { token: string; filename: string; contentType: string };
 
@@ -70,33 +71,13 @@ export async function attachToIssue(
   });
 }
 
-/** 概述是 textile、伺服器存成 CRLF；補充段也用 CRLF，讀回才比得準。 */
-const CRLF = "\r\n";
-const toCrlf = (s: string) => s.replace(/\r?\n/g, CRLF);
-const normalizeText = (s: string) => s.replace(/\r\n/g, "\n").trimEnd();
-
 /**
- * 概述補充段（純函式）：
- *
- * ```
- * h4. ▼ 截圖補充 YYYY-MM-DD <login>
- *
- * <文字，選填；空就省略這行>
- * !<檔名>!
- * ```
- *
- * 非圖片檔用 `attachment:檔名` 連結（`!…!` 只會嵌圖）。同名附件以最新一個解析。
+ * 截圖的概述補充段（純函式）：統一小標題（`buildAppendBlock`）＋選填文字＋附件參照。
+ * 圖片用 `!檔名!` 嵌圖、其他檔用 `attachment:檔名` 連結。同名附件以最新一個解析。
  */
 export function buildDescriptionBlock(o: { date: string; login: string; text?: string; filename: string }): string {
   const ref = guessContentType(o.filename).startsWith("image/") ? `!${o.filename}!` : `attachment:${o.filename}`;
-  const text = toCrlf((o.text ?? "").trim());
-  return [`h4. ▼ 截圖補充 ${o.date} ${o.login}`, "", ...(text ? [text] : []), ref].join(CRLF);
-}
-
-/** 把補充段接到概述最下方（純函式）：原文去尾端空白、空一行再接；原文為空時不留前導空行。 */
-export function appendToDescription(current: string, block: string): string {
-  const base = current.trimEnd();
-  return base ? `${base}${CRLF}${CRLF}${block}` : block;
+  return buildAppendBlock({ date: o.date, login: o.login, parts: [o.text, ref] });
 }
 
 export type UploadTarget = "notes" | "description";
@@ -136,8 +117,8 @@ export function planUpload(
 /**
  * 依 `planUpload` 的結果上傳並掛到 issue。
  *
- * description 模式：上傳 → **讀最新概述** → 接上補充段整段寫回（不帶 notes）→ **讀回**確認
- * 概述＝預期且以原文開頭。不符就丟 `http_error`（`details` 附預期／實際）——多半是有人同時在改。
+ * description 模式：上傳 → `appendDescription`（讀最新概述 → 接上補充段連同 uploads 一次寫回、
+ * 不帶 notes → 讀回核對；不符丟 `http_error`，`details` 附原文／預期／實際）。
  */
 export async function uploadToIssue(client: Client, issueId: number, bytes: Uint8Array, plan: UploadPlan): Promise<UploadPlan> {
   const up = await uploadBytes(client, bytes, plan.filename);
@@ -147,22 +128,9 @@ export async function uploadToIssue(client: Client, issueId: number, bytes: Uint
     return plan;
   }
   if (!plan.descriptionBlock) throw new LawpjError("invalid_input", "description 模式缺少 descriptionBlock（請用 planUpload 產生）");
-  const original = (await getIssue(client, issueId)).description;
-  const expected = appendToDescription(original, plan.descriptionBlock);
-  await client.send("PUT", `/issues/${issueId}.json`, {
-    issue: {
-      uploads: [{ token: token.token, filename: token.filename, content_type: token.contentType }],
-      description: expected,
-    },
+  await appendDescription(client, issueId, plan.descriptionBlock, {
+    uploads: [{ token: token.token, filename: token.filename, content_type: token.contentType }],
   });
-  const actual = (await getIssue(client, issueId)).description;
-  const keptOriginal = normalizeText(actual).startsWith(normalizeText(original));
-  if (normalizeText(actual) !== normalizeText(expected) || !keptOriginal) {
-    throw new LawpjError("http_error", `#${issueId} 概述讀回與預期不符，原文可能被動到`, {
-      hint: "可能有人同時在改這張 issue 的概述；到網頁看變更紀錄，必要時從 details.original 還原",
-      details: { original, expected, actual },
-    });
-  }
   return plan;
 }
 

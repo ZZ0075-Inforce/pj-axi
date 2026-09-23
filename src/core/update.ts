@@ -4,10 +4,14 @@
 // 實測：workflow 不允許的 status_id，LawPJ 照樣回 2xx、靜默忽略該欄位，同一次送的 notes 照寫
 // （「任務」新建立(1)→已結束(5) 被忽略；→已解決(3)、→已撤銷(10) 可以）。所以 PUT 成功不等於
 // 欄位生效，applyUpdates 一律讀回比對，沒生效的列進 notApplied。
+//
+// 概述有兩種寫法：description＝整段取代；description_append＝以統一小標題（description.ts）
+// 附加到最下方、不動原文——apply 時才讀最新概述接上，讀回核對原文開頭。
 
 import { type Client, LawpjError } from "./client.ts";
-import { isDate } from "./dates.ts";
-import { getIssue, type Issue } from "./issues.ts";
+import { isDate, todayLocal } from "./dates.ts";
+import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
+import { currentUser, getIssue, type Issue } from "./issues.ts";
 import { listAllowedStatuses, listAssignable, listMembers, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
@@ -19,6 +23,7 @@ export const UPDATE_FIELDS = [
   "due_date",
   "estimated_hours",
   "description",
+  "description_append",
 ] as const;
 
 export type UpdateFields = {
@@ -31,6 +36,8 @@ export type UpdateFields = {
   estimated_hours?: number;
   /** 概述。**整段取代**，不是追加。 */
   description?: string;
+  /** 附加到概述最下方的內文（自動加統一小標題 `h4. ▼ 日期 login`），不動原文。 */
+  description_append?: string;
 };
 
 export type ValidUpdate = { key: number; fields: UpdateFields };
@@ -75,6 +82,14 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; war
       if (!d.trim()) throw new LawpjError("invalid_input", `#${key} 的 description 是空的：不支援清空概述`);
       fields.description = d;
     }
+    if (t.description_append !== undefined && t.description_append !== null) {
+      const a = String(t.description_append).trim();
+      if (!a) throw new LawpjError("invalid_input", `#${key} 的 description_append 是空的`);
+      if (fields.description !== undefined) {
+        throw new LawpjError("invalid_input", `#${key} 不能同時給 description（整段取代）與 description_append（附加）`);
+      }
+      fields.description_append = a;
+    }
     const unknown = Object.keys(t).filter((k) => k !== "key" && !(UPDATE_FIELDS as readonly string[]).includes(k));
     if (unknown.length) warnings.push(`#${key} 有不支援的欄位，已略過：${unknown.join(", ")}`);
     if (Object.keys(fields).length === 0) {
@@ -106,10 +121,19 @@ export type UpdatePreview = {
     dueDate?: string;
     estimatedHours?: number;
     description?: string;
+    /** description_append 會接到最下方的整段（含統一小標題）。 */
+    descriptionAppend?: string;
   };
   notes?: string;
   fields: UpdateFields;
 };
+
+/** 附加段的標題署名要 login：整批只查一次。 */
+async function loginFor(client: Client, targets: ValidUpdate[]): Promise<string> {
+  return targets.some((t) => t.fields.description_append !== undefined) ? (await currentUser(client)).login : "";
+}
+
+const appendBlock = (login: string, text: string) => buildAppendBlock({ date: todayLocal(), login, parts: [text] });
 
 /**
  * 逐筆取現況、把 id 換成名稱給人核對（不發任何 PUT）。
@@ -120,6 +144,7 @@ export type UpdatePreview = {
  */
 export async function previewUpdates(client: Client, targets: ValidUpdate[]): Promise<UpdatePreview[]> {
   const statuses = await listStatuses(client);
+  const login = await loginFor(client, targets);
   const memberCache = new Map<number, Map<number, string>>();
   const out: UpdatePreview[] = [];
   for (const t of targets) {
@@ -162,6 +187,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
     if (t.fields.due_date) after.dueDate = t.fields.due_date;
     if (t.fields.estimated_hours !== undefined) after.estimatedHours = t.fields.estimated_hours;
     if (t.fields.description !== undefined) after.description = t.fields.description;
+    if (t.fields.description_append !== undefined) after.descriptionAppend = appendBlock(login, t.fields.description_append);
     out.push({
       key: t.key,
       url: issue.url,
@@ -226,16 +252,29 @@ export async function applyUpdates(
   targets: ValidUpdate[],
 ): Promise<{ results: UpdateResult[]; summary: { ok: number; fail: number; total: number } }> {
   const results: UpdateResult[] = [];
+  const login = await loginFor(client, targets);
   for (const t of targets) {
+    let append: { original: string; expected: string } | undefined;
     try {
-      await client.send("PUT", `/issues/${t.key}.json`, { issue: t.fields });
+      let payload: Record<string, unknown> = { ...t.fields };
+      if (t.fields.description_append !== undefined) {
+        // 送出前一刻才讀最新概述，縮短和別人同時改撞到的窗口
+        const { description_append, ...rest } = t.fields;
+        const original = (await getIssue(client, t.key)).description;
+        const expected = appendToDescription(original, appendBlock(login, description_append));
+        payload = { ...rest, description: expected };
+        append = { original, expected };
+      }
+      await client.send("PUT", `/issues/${t.key}.json`, { issue: payload });
     } catch (e) {
       results.push({ key: t.key, ok: false, error: e instanceof Error ? e.message : String(e) });
       continue;
     }
     const sent = Object.keys(t.fields).sort();
     try {
-      const notApplied = unappliedFields(t.fields, await getIssue(client, t.key));
+      const fresh = await getIssue(client, t.key);
+      const notApplied = unappliedFields(t.fields, fresh);
+      if (append && !appendLanded(append.original, append.expected, fresh.description)) notApplied.push("description_append");
       const changed = sent.filter((k) => !notApplied.includes(k));
       if (notApplied.length === 0) {
         results.push({ key: t.key, ok: true, changed });
@@ -246,7 +285,8 @@ export async function applyUpdates(
           changed,
           notApplied,
           error:
-            `伺服器回成功，但讀回 ${notApplied.join(", ")} 沒變（status_id 多半是 workflow 不允許此轉換）` +
+            `伺服器回成功，但讀回 ${notApplied.join(", ")} 不如預期（status_id 多半是 workflow 不允許此轉換；` +
+            `description_append 多半是有人同時在改概述）` +
             (t.fields.notes ? "；notes 已寫入，重送時別再帶" : ""),
         });
       }

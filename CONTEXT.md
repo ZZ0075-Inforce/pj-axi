@@ -18,6 +18,7 @@
 | 需求單正本 | requirement documents（受理檔／SRS／SA） | 需求單的原始規格文件，掛在專案的文件模組，**不在 issue 上**。issue 的描述空白是常態，正本才是需求主體。 |
 | 附件 | attachment | 掛在 issue（或文件）上的檔案，例如截圖。 |
 | 活動紀錄 | activity（`/activity.json`） | 某人在 LawPJ 上**寫入過**的事件流（建 issue、改欄位、討論、上傳附件、登工時）。**不含瀏覽**——只看不改的 issue 不會出現。 |
-| 概述 | description | issue 的說明內文（LawPJ 介面標籤叫「概述」）。改它是**整段取代**，不是追加；追加意見要用討論。 |
+| 概述 | description | issue 的說明內文（LawPJ 介面標籤叫「概述」）。整段取代會蓋掉原文；要補內容（截圖、AI 補寫）一律用**概述補充段**附加在最下方。 |
+| 概述補充段 | description append block | 以統一小標題 `h4. ▼ YYYY-MM-DD <login>` 開頭、接在概述最下方的一段（內文選填，截圖時再加嵌圖）。只附加、不動原文。 |
 | 存檔查詢 | saved query（`easy_queries`，`query_id`） | 使用者在 LawPJ 存下來的 issue 篩選條件，有公開與個人兩種。用它列 issue 時，條件完全照存檔的走，另外加的篩選不生效。 |
 | 里程碑 | milestone（追蹤類型「里程碑 」的 issue） | 需求單的階段節點（如「里程碑03：程式開發完成」）。在 LawPJ 是**頂層 issue**，不是 Redmine 的版本（version）；工項掛在它底下當子任務。「建在某個里程碑底下」＝以該里程碑 issue 為父。 |

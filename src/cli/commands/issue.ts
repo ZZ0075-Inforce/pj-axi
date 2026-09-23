@@ -268,8 +268,9 @@ export const issueUpdate: Command = {
   options: { plan: { type: "string" }, ...APPLY_OPTION },
   notes: [
     'plan：{"targets":[{"key":210459,"notes":"原因：…\\n處理：…"},{"key":210461,"notes":"已修正，麻煩重測","status_id":6,"assigned_to_id":123}]}',
-    "可改欄位：notes, status_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description。",
-    "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。",
+    "可改欄位：notes, status_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
+    "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
+    "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。兩者不能同時給。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
     "討論送出後收不回；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
     "名稱換 id：pj-axi ref statuses --issue <id>（這張能轉的狀態）／pj-axi ref members --issue <id>。不允許的狀態在預覽就會被擋。",
@@ -292,10 +293,13 @@ export const issueUpdate: Command = {
         estimated: p.after.estimatedHours !== undefined ? `${p.before.estimatedHours ?? "（無）"} → ${p.after.estimatedHours}` : undefined,
       }),
     );
-    // 概述整段取代：前後全文並列給人核對（表格欄位放不下多行文字）
-    const descriptions = previews
-      .filter((p) => p.after.description !== undefined)
-      .map((p) => ({ id: p.key, before: p.before.description || "（空白）", after: p.after.description, mode: "整段取代" }));
+    // 概述：整段取代列前後全文；附加列原文與要接上的那段（表格欄位放不下多行文字）
+    const descriptions = previews.flatMap((p) => {
+      const before = p.before.description || "（空白）";
+      if (p.after.description !== undefined) return [{ id: p.key, mode: "整段取代", before, after: p.after.description }];
+      if (p.after.descriptionAppend !== undefined) return [{ id: p.key, mode: "附加到最下方", before, after: p.after.descriptionAppend }];
+      return [];
+    });
     const notes = previews.filter((p) => p.notes).map((p) => ({ id: p.key, notes: p.notes }));
     if (!bool(v.apply)) {
       print({ mode: "preview", targets: rows, notes, descriptions, warnings }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
