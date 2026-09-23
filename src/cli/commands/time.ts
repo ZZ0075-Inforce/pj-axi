@@ -16,6 +16,8 @@ import {
   listMembers,
   listPriorities,
   listStatuses,
+  latestTimeEntryByIssue,
+  touchedIssues,
   listTimeActivities,
   listTimeEntries,
   listTrackers,
@@ -56,6 +58,50 @@ export const timeList: Command = {
     };
     if (entries.length === 0) out.message = "這段期間沒有工時";
     print(out, ["登工時：pj-axi time create --plan <entries.json>"]);
+  },
+};
+
+export const timeTouched: Command = {
+  name: "time touched",
+  summary: "某天我動過的 issue（當天有我的 journal 或我建的），附當天已登與我最近一筆工時的活動／備註",
+  usage: "pj-axi time touched [--date <日期|today>]",
+  options: { date: { type: "string" } },
+  notes: [
+    "動過＝當天（台灣時間）有我寫的 journal（討論或改欄位），或當天我建立；只登工時不算。",
+    "last* 欄是這張 issue 我最近一筆工時，登工時可沿用活動與備註；沒有歷史就空白。",
+    "候選要逐張讀 journals，張數多時要幾秒。",
+  ],
+  async run(ctx, v) {
+    const c = ctx();
+    const date = dateArg(v.date, "date") ?? todayLocal();
+    const me = await c.me();
+    const touched = await touchedIssues(c.client, me.id, date);
+    const [latest, logged] = await Promise.all([
+      latestTimeEntryByIssue(c.client, me.id, touched.map((t) => t.id), { today: date }),
+      listTimeEntries(c.client, { userId: me.id, from: date, to: date }),
+    ]);
+    const byIssue = new Map(latest.map((l) => [l.issueId, l]));
+    const loggedBy = new Map<number, number>();
+    for (const e of logged.entries) if (e.issueId) loggedBy.set(e.issueId, (loggedBy.get(e.issueId) ?? 0) + e.hours);
+    const out: Record<string, unknown> = {
+      date,
+      loggedHours: logged.totalHours,
+      issues: touched.map((t) => {
+        const l = byIssue.get(t.id);
+        return {
+          id: t.id,
+          subject: t.subject,
+          journals: t.journalCount,
+          created: t.created,
+          logged: loggedBy.get(t.id) ?? 0,
+          lastActivity: l ? `${l.activity.name}(${l.activity.id})` : "",
+          lastComments: l?.comments ?? "",
+          lastOn: l?.spentOn ?? "",
+        };
+      }),
+    };
+    if (touched.length === 0) out.message = "這天沒有動過任何 issue（只登工時不算）";
+    print(out, ["登工時：pj-axi time create --plan <entries.json>", `當天已登明細：pj-axi time list --date ${date}`]);
   },
 };
 

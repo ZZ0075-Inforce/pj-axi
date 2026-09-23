@@ -17,6 +17,7 @@
 | 手動調整分配 | custom allocation（`custom: true`） | 使用者親手固定的甘特分配；沒固定的那些由系統依起訖日與預估自動攤。用語取自 LawPJ 甘特面板圖例。 |
 | 需求單正本 | requirement documents（受理檔／SRS／SA） | 需求單的原始規格文件，掛在專案的文件模組，**不在 issue 上**。issue 的描述空白是常態，正本才是需求主體。 |
 | 附件 | attachment | 掛在 issue（或文件）上的檔案，例如截圖。 |
+| 動過的 issue | touched issue | 某天（台灣時間）有我寫的變更紀錄（討論或改欄位），或當天由我建立的 issue。**只登工時不算**（工時不產生變更紀錄）；「我曾經更新過、今天別人改了」也不算。填工時助手用它列推測列。 |
 | 活動紀錄 | activity（`/activity.json`） | 某人在 LawPJ 上**寫入過**的事件流（建 issue、改欄位、討論、上傳附件、登工時）。**不含瀏覽**——只看不改的 issue 不會出現。 |
 | 概述 | description | issue 的說明內文（LawPJ 介面標籤叫「概述」）。整段取代會蓋掉原文；要補內容（截圖、AI 補寫）一律用**概述補充段**附加在最下方。 |
 | 概述補充段 | description append block | 以統一小標題 `h4. ▼ YYYY-MM-DD <login>` 開頭、接在概述最下方的一段（內文選填，截圖時再加嵌圖）。只附加、不動原文。 |

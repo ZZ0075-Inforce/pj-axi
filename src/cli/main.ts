@@ -8,7 +8,7 @@ import type { Command } from "./command.ts";
 import { apiGet } from "./commands/api.ts";
 import { issueCreate, issueGet, issueList, issueSearch, issueUpdate } from "./commands/issue.ts";
 import { attachmentGet, hours, projectDocs, projectMilestones, projectResolve, upload } from "./commands/project.ts";
-import { activity, ganttGet, ganttSet, home, ref, timeCreate, timeDelete, timeList } from "./commands/time.ts";
+import { activity, ganttGet, ganttSet, home, ref, timeCreate, timeDelete, timeList, timeTouched } from "./commands/time.ts";
 import { type Ctx, makeCtx } from "./context.ts";
 import { EXIT_OK, print, renderError, UsageError } from "./output.ts";
 
@@ -25,6 +25,7 @@ export const COMMANDS: Command[] = [
   upload,
   hours,
   timeList,
+  timeTouched,
   timeCreate,
   timeDelete,
   activity,

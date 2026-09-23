@@ -17,7 +17,7 @@ export type TimeEntry = {
   createdOn?: string;
 };
 
-type RawTimeEntry = {
+export type RawTimeEntry = {
   id: number;
   project: Named;
   issue?: { id: number };
@@ -29,7 +29,7 @@ type RawTimeEntry = {
   created_on?: string;
 };
 
-const normalize = (t: RawTimeEntry): TimeEntry => ({
+export const normalizeTimeEntry = (t: RawTimeEntry): TimeEntry => ({
   id: t.id,
   issueId: t.issue?.id,
   project: t.project,
@@ -50,8 +50,18 @@ export type TimeEntryFilter = {
   to?: string;
 };
 
+/** 日期區間轉成 `spent_on` 篩選（純函式）。 */
+export function spentOnFilter(from?: string, to?: string): string | undefined {
+  if (from && to) return `><${from}|${to}`;
+  if (from) return `>=${from}`;
+  if (to) return `<=${to}`;
+  return undefined;
+}
+
 /**
  * 列工時。`set_filter=1` 由 client 統一帶——不帶時 time_entries 會靜默套「近期」時間窗、漏掉舊工時。
+ * 日期一律轉成 `spent_on` 運算子：實測帶 `set_filter=1` 時，只給 `from` 或只給 `to` 會被**靜默忽略**
+ * （回全部工時），兩個都給才生效。
  * 不分 issue 狀態，所以掛在已關閉 issue 上的工時也在內。
  */
 export async function listTimeEntries(
@@ -65,10 +75,9 @@ export async function listTimeEntries(
     user_id: f.userId,
     project_id: f.projectId,
     issue_id: f.issueId,
-    from: f.from,
-    to: f.to,
+    spent_on: spentOnFilter(f.from, f.to),
   });
-  const entries = items.map(normalize);
+  const entries = items.map(normalizeTimeEntry);
   return { entries, totalCount, totalHours: roundHours(entries.reduce((s, e) => s + e.hours, 0)) };
 }
 
@@ -109,7 +118,7 @@ export async function createTimeEntry(client: Client, e: NewTimeEntry): Promise<
     },
   });
   if (!data?.time_entry) throw new LawpjError("http_error", "建立工時後沒有拿到回應內容");
-  return normalize(data.time_entry);
+  return normalizeTimeEntry(data.time_entry);
 }
 
 export async function deleteTimeEntry(client: Client, id: number): Promise<void> {
@@ -118,7 +127,7 @@ export async function deleteTimeEntry(client: Client, id: number): Promise<void>
 
 export async function getTimeEntry(client: Client, id: number): Promise<TimeEntry> {
   const data = await client.get<{ time_entry: RawTimeEntry }>(`/time_entries/${id}.json`);
-  return normalize(data.time_entry);
+  return normalizeTimeEntry(data.time_entry);
 }
 
 // ---------------- 需求單工時盤點（原 pj_hours.py） ----------------

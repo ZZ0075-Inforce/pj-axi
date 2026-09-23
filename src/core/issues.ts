@@ -202,6 +202,10 @@ export type IssueFilter = {
   updatedSince?: string;
   /** 由此人更新過（`"me"` 或 user id）。 */
   updatedBy?: "me" | number;
+  /** 由此人建立（`"me"` 或 user id）。 */
+  author?: "me" | number;
+  /** 建立時間 ≥ 此日（`YYYY-MM-DD`，依使用者時區）。 */
+  createdSince?: string;
   /** 例：`updated_on:desc`。 */
   sort?: string;
   limit?: number;
@@ -216,8 +220,8 @@ export function issueFilterQuery(f: IssueFilter): Query {
         : f.status === "all"
           ? "*"
           : f.status;
-  if (f.updatedSince !== undefined && !isDate(f.updatedSince)) {
-    throw new LawpjError("invalid_input", `updatedSince 要 YYYY-MM-DD：${f.updatedSince}`);
+  for (const [k, d] of [["updatedSince", f.updatedSince], ["createdSince", f.createdSince]] as const) {
+    if (d !== undefined && !isDate(d)) throw new LawpjError("invalid_input", `${k} 要 YYYY-MM-DD：${d}`);
   }
   return {
     assigned_to_id: f.assignedTo,
@@ -229,6 +233,8 @@ export function issueFilterQuery(f: IssueFilter): Query {
     parent_id: f.parentId,
     updated_on: f.updatedSince ? `>=${f.updatedSince}` : undefined,
     updated_by: f.updatedBy,
+    author_id: f.author,
+    created_on: f.createdSince ? `>=${f.createdSince}` : undefined,
     sort: f.sort,
   };
 }

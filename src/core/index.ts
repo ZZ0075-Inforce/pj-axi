@@ -15,3 +15,4 @@ export * from "./planner.ts";
 export * from "./tree.ts";
 export * from "./milestones.ts";
 export * from "./update.ts";
+export * from "./worklog.ts";

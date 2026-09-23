@@ -156,4 +156,18 @@ describe("cli", () => {
     expect(cap.get()).toContain("8hr應處理 (5)");
     expect(cap.get()).toContain("正常-七日內處理 → 8hr應處理");
   });
+
+  it("time touched：沒動過任何 issue 時明確說，且只發 GET", async () => {
+    const { factory, calls } = ctxWith({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /issues.json": { body: { issues: [], total_count: 0 } },
+      "GET /time_entries.json": { body: { time_entries: [], total_count: 0 } },
+    });
+    const cap = capture();
+    const code = await main(["time", "touched", "--date", "2026-09-24"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(cap.get()).toContain("這天沒有動過任何 issue");
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+  });
 });

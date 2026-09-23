@@ -78,6 +78,9 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | `query_id=992`（甘特頁用的） | 404——不是 issue 查詢，`/queries.json` 裡也沒有 |
 | `/projects/:id.json?include=enabled_modules,trackers` | 可讀；範例專案啟用 issue_tracking、time_tracking、documents、repository、easy_baselines、easy_checklists、easy_gantt |
 | `/projects/:id/versions.json`、`/news.json` | 可讀（範例專案皆空）。**里程碑不是版本**：ITG025-190 的甘特里程碑是追蹤類型「里程碑 」（id 20，名稱尾端有空白）的頂層 issue、狀態「追蹤 」，工項是它的子 issue——見 `project milestones` |
+| `/time_entries.json` 的日期（2026-09-24） | 帶 `set_filter=1` 時**只給 `from` 或只給 `to` 會被靜默忽略**（回全部工時），兩個都給才生效；`spent_on=>=日期`／`<=日期`／`><起\|迄` 都正常，`listTimeEntries` 一律轉成 `spent_on` |
+| `/time_entries.json` 的 `issue_id` | **只吃一個 id**：逗號、`\|`、`f[]`/`v[]` 陣列寫法都只取第一個或整個被忽略；`issue_id=~N`、`=N\|M` 回 404。`sort=spent_on:desc,created_on:desc` 有效（`id:desc` 無效） |
+| `/issues.json?updated_on=>=日期`、`created_on=>=日期` | 日期依**使用者時區**判定（台灣 00:xx 的寫入在 `>=當天` 裡）。`updated_by=me` 只代表「我曾經更新過」：9/23 的 80 張候選只有 2 張當天有我的 journal——見 `worklog.ts` 的 `touchedIssues` |
 | `/enumerations/issue_priorities.json` | 可讀，有 `is_default`。6 種：8hr／16hr 應處理、高-五日內、正常-七日內（預設）、低-空檔處理、**里程碑**（id 31）。已包成 `ref priorities`，`issue create`／`update` 可帶 `priority_id` |
 | `/roles.json` | 可讀 |
 | `/projects/:id/issue_categories.json`、`/custom_fields.json`、`/users.json`、`/groups.json`、`/easy_attendances.json` | 403 |
