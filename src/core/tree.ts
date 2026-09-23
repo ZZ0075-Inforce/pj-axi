@@ -3,6 +3,7 @@
 
 import { type Client, LawpjError } from "./client.ts";
 import { isDate } from "./dates.ts";
+import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl } from "./issues.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
 import { listTrackers } from "./ref.ts";
@@ -121,6 +122,12 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id };
   }
   const parent = await getIssue(client, Number(plan.key));
+  // 沒指定就沿用父 issue 的追蹤類型——但父是里程碑時，子任務會變成「里程碑」，不是使用者要的
+  if (plan.trackerId === undefined && isMilestoneTracker(parent.tracker.name)) {
+    throw new LawpjError("invalid_input", `#${parent.id} 是里程碑，底下的子任務要在 plan.tracker_id 指定追蹤類型（否則會沿用成「里程碑」）`, {
+      hint: "任務通常是 5；用 pj-axi ref trackers 查",
+    });
+  }
   const trackerId = plan.trackerId ?? parent.tracker.id;
   return {
     projectId: parent.project.id,

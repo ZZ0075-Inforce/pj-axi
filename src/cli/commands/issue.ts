@@ -232,6 +232,7 @@ export const issueCreate: Command = {
   options: { plan: { type: "string" }, ...APPLY_OPTION },
   notes: [
     'plan：{"mode":"requirement","key":"ITG025-139","tracker_id":5,"tree":[{"subject":"父","estimated_hours":4,"start_date":"2026-07-01","due_date":"2026-07-05","description":"…","children":[{"subject":"子"}]}]}',
+    "建在里程碑底下：mode issue、key 用里程碑 id（pj-axi project milestones <需求單號> 查），並指定 tracker_id（不指定會沿用父 issue 的，里程碑底下會擋）。",
     'issue 模式：{"mode":"issue","key":214808,"tree":[…]}——tree 頂層成為該 issue 的子任務，追蹤類型沿用父 issue。',
     "沒指定 assigned_to_id 時預設指派本人（部分追蹤類型必填指派）。",
   ],

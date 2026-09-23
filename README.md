@@ -43,6 +43,9 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | `upload`（POST `/uploads.json` → PUT issue 帶 `uploads[]`＋notes） | 附件與 `!檔名!` 嵌圖討論都在；下載回來位元組相同 |
 | `time create` → `time delete` | 自己的工時**可以刪**（issue 不行） |
 | `gantt set`（PUT `/easy_gantt_resources/bulk_update_or_create.json`） | 見下 |
+| `issue create --apply` | 在 #214808 底下建出子任務 #214859 一次成功；子任務起訖與父相同時，父 issue 的起訖／預估／概述讀回都沒變。測完改「已撤銷」 |
+| `issue update` 改概述（`description`） | 整段取代；一筆只有 `details`（attr description，含新舊值）、無 notes 的 journal。**送 LF 存成 CRLF**，讀回比對要先正規化換行 |
+| `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
 
 甘特寫入的兩個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`）：
 
@@ -50,10 +53,6 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 2. **每張有送到的 issue 是整包取代**：只送改過的日子，其他日子（包括 allocator 自動攤的）會被刪掉。
    所以要送該 issue 在窗內的完整分配。另外改起訖日會觸發 allocator 重攤非手動的日子，
    所以流程是「先改起訖、再送整包分配」。
-
-| `issue create --apply` | 在 #214808 底下建出子任務 #214859 一次成功；子任務起訖與父相同時，父 issue 的起訖／預估／概述讀回都沒變。測完改「已撤銷」 |
-| `issue update` 改概述（`description`） | 整段取代；一筆只有 `details`（attr description，含新舊值）、無 notes 的 journal。**送 LF 存成 CRLF**，讀回比對要先正規化換行 |
-| `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
 
 建出來的 issue 刪不掉：再建測試單前先問使用者，建完改成已關閉類狀態並讀回確認。
 
@@ -74,7 +73,7 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | `/issues.json?query_id=N` | 可用。**帶了 `query_id` 其他篩選一律被忽略**（`status_id=*` 無效），`set_filter` 帶不帶都一樣 |
 | `query_id=992`（甘特頁用的） | 404——不是 issue 查詢，`/queries.json` 裡也沒有 |
 | `/projects/:id.json?include=enabled_modules,trackers` | 可讀；範例專案啟用 issue_tracking、time_tracking、documents、repository、easy_baselines、easy_checklists、easy_gantt |
-| `/projects/:id/versions.json`、`/news.json` | 可讀（範例專案皆空） |
+| `/projects/:id/versions.json`、`/news.json` | 可讀（範例專案皆空）。**里程碑不是版本**：ITG025-190 的甘特里程碑是追蹤類型「里程碑 」（id 20，名稱尾端有空白）的頂層 issue、狀態「追蹤 」，工項是它的子 issue——見 `project milestones` |
 | `/enumerations/issue_priorities.json`、`/roles.json` | 可讀 |
 | `/projects/:id/issue_categories.json`、`/custom_fields.json`、`/users.json`、`/groups.json`、`/easy_attendances.json` | 403 |
 | `/easy_checklists.json`、`/projects/:id/easy_checklists.json`、`/easy_to_do_lists.json`、`/easy_money.json`、`/easy_calendar/feed.json`、`/my/account.json` | 401——這些 controller 不吃 API key（只認網頁登入），不是權限問題 |

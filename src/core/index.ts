@@ -12,4 +12,5 @@ export * from "./uploads.ts";
 export * from "./gantt.ts";
 export * from "./planner.ts";
 export * from "./tree.ts";
+export * from "./milestones.ts";
 export * from "./update.ts";

@@ -195,6 +195,7 @@ export type IssueFilter = {
   /** open＝未結案（預設）、closed、all，或狀態 id。 */
   status?: "open" | "closed" | "all" | number;
   queryId?: number;
+  trackerId?: number;
   issueIds?: number[];
   parentId?: number;
   /** 更新時間 ≥ 此日（`YYYY-MM-DD`）。 */
@@ -223,6 +224,7 @@ export function issueFilterQuery(f: IssueFilter): Query {
     project_id: f.projectId,
     status_id: f.queryId !== undefined && f.status === undefined ? undefined : status,
     query_id: f.queryId,
+    tracker_id: f.trackerId,
     issue_id: f.issueIds,
     parent_id: f.parentId,
     updated_on: f.updatedSince ? `>=${f.updatedSince}` : undefined,

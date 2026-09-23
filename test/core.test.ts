@@ -7,6 +7,9 @@ import {
   createClient,
   findProjects,
   getIssue,
+  isMilestoneTracker,
+  listMilestones,
+  resolveCreateTarget,
   isDate,
   type LawpjError,
   parseActivityEvents,
@@ -138,6 +141,41 @@ describe("tree（建立 issue）", () => {
     expect(sent[1]).toMatchObject({ subject: "子", parent_issue_id: 100 });
     expect(results[1]!.children![0]).toMatchObject({ subject: "孫", skipped: true, ok: false });
     expect(summary).toEqual({ ok: 2, fail: 2, total: 4 });
+  });
+});
+
+describe("里程碑", () => {
+  const trackers = { body: { trackers: [{ id: 5, name: "任務" }, { id: 20, name: "里程碑 " }] } };
+
+  it("isMilestoneTracker 容忍尾端空白", () => {
+    expect(isMilestoneTracker("里程碑 ")).toBe(true);
+    expect(isMilestoneTracker("任務")).toBe(false);
+  });
+
+  it("listMilestones 以里程碑 tracker 查全狀態、依標題排序", async () => {
+    const issue = (id: number, subject: string) => ({ id, subject, project: { id: 7, name: "P" }, tracker: { id: 20, name: "里程碑 " }, status: { id: 9, name: "追蹤 " } });
+    const { fetch, calls } = fakeFetch({
+      "GET /trackers.json": trackers,
+      "GET /issues.json": { body: { issues: [issue(3, "里程碑05：QC2"), issue(1, "里程碑01：SA")], total_count: 2 } },
+    });
+    const ms = await listMilestones(createClient({ apiKey: "x", fetch }), 7);
+    expect(ms.map((m) => m.id)).toEqual([1, 3]);
+    const q = calls.find((c) => c.path === "/issues.json")!.query;
+    expect([q.get("tracker_id"), q.get("status_id"), q.get("project_id")]).toEqual(["20", "*", "7"]);
+  });
+
+  it("issue 模式父是里程碑、沒指定 tracker_id → 擋；有指定 → 放行", async () => {
+    const { fetch } = fakeFetch({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /trackers.json": trackers,
+      "GET /issues/182918.json": {
+        body: { issue: { id: 182918, subject: "里程碑03", project: { id: 7, name: "P" }, tracker: { id: 20, name: "里程碑 " }, status: { id: 9, name: "追蹤 " } } },
+      },
+    });
+    const client = createClient({ apiKey: "x", fetch });
+    const plan = (extra: Record<string, unknown>) => validateCreatePlan({ mode: "issue", key: 182918, tree: [{ subject: "單元測試" }], ...extra });
+    await expect(resolveCreateTarget(client, plan({}))).rejects.toThrow(/是里程碑/);
+    await expect(resolveCreateTarget(client, plan({ tracker_id: 5 }))).resolves.toMatchObject({ trackerId: 5, trackerName: "任務", parentIssueId: 182918 });
   });
 });
 

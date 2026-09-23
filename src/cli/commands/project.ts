@@ -1,4 +1,4 @@
-// project resolve｜docs、attachment get、hours、upload
+// project resolve｜docs｜milestones、attachment get、hours、upload
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -8,6 +8,7 @@ import {
   getAttachment,
   getIssue,
   isRequirementCode,
+  listMilestones,
   listProjectDocuments,
   parseIssueId,
   planUpload,
@@ -68,6 +69,33 @@ export const projectDocs: Command = {
     if (feedEntries >= 15 && documents.length) {
       help.push(`可能還有更舊的：pj-axi project docs ${projectId} --before ${documents[documents.length - 1]!.updated.slice(0, 10)}`);
     }
+    print(out, help);
+  },
+};
+
+export const projectMilestones: Command = {
+  name: "project milestones",
+  summary: "列需求單的里程碑（追蹤類型「里程碑」的頂層 issue）；要建在某里程碑底下就用它的 id",
+  usage: "pj-axi project milestones <需求單號|project_id>",
+  options: {},
+  notes: [
+    "LawPJ 的里程碑不是 Redmine 版本，而是頂層 issue；工項掛在它底下當子任務。",
+    '建在里程碑底下：issue create 的 issue 模式，key 用里程碑 id，**要指定 tracker_id**（不指定會沿用成「里程碑」）：{"mode":"issue","key":182918,"tracker_id":5,"tree":[…]}',
+  ],
+  async run(ctx, _v, pos) {
+    const c = ctx();
+    const arg = needPositional(pos, 0, "需求單號或 project_id", this.usage);
+    const projectId = /^\d+$/.test(arg) ? Number(arg) : (await resolveProject(c.client, arg)).id;
+    const milestones = await listMilestones(c.client, projectId);
+    const out: Record<string, unknown> = {
+      projectId,
+      totalCount: milestones.length,
+      milestones: milestones.map((m) => compact({ id: m.id, subject: m.subject, status: m.status.name.trim(), due: m.dueDate })),
+    };
+    if (milestones.length === 0) out.message = "這個需求單沒有里程碑 issue";
+    const help = milestones.length
+      ? [`看某里程碑底下的工項：pj-axi issue list --parent ${milestones[0]!.id} --anyone --status all`, "建在里程碑底下：pj-axi issue create --help"]
+      : [`pj-axi issue list --project ${projectId} --anyone --status all`];
     print(out, help);
   },
 };
