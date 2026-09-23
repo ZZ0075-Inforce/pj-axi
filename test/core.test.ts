@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyCreatePlan,
+  applyUpdates,
   buildUploadNotes,
   createClient,
   findProjects,
@@ -145,6 +146,59 @@ describe("update", () => {
     const { targets, warnings } = validateUpdatePlan({ targets: [{ key: "#210461", notes: " 已修正 ", status_id: 6, foo: 1 }] });
     expect(targets[0]).toEqual({ key: 210461, fields: { notes: "已修正", status_id: 6 } });
     expect(warnings[0]).toContain("foo");
+  });
+
+  it("description 保留開頭縮排與換行、去尾端空白；空白直接擋", () => {
+    const { targets } = validateUpdatePlan({ targets: [{ key: 1, description: "  縮排\n第二行  \n" }] });
+    expect(targets[0]!.fields).toEqual({ description: "  縮排\n第二行" });
+    expect(() => validateUpdatePlan({ targets: [{ key: 1, description: "  " }] })).toThrow(/不支援清空概述/);
+  });
+
+  // 實測：workflow 不允許的 status_id 回 2xx、靜默忽略，notes 照寫
+  it("PUT 成功但讀回沒變的欄位列進 notApplied、ok: false", async () => {
+    const { fetch, calls } = fakeFetch({
+      "PUT /issues/7.json": { status: 204 },
+      "GET /issues/7.json": {
+        body: {
+          issue: {
+            id: 7,
+            subject: "s",
+            project: { id: 1, name: "P" },
+            tracker: { id: 5, name: "任務" },
+            status: { id: 1, name: "新建立" },
+            description: "新概述\r\n第二行",
+          },
+        },
+      },
+    });
+    const client = createClient({ apiKey: "k", fetch });
+    const { results, summary } = await applyUpdates(client, [
+      { key: 7, fields: { notes: "n", status_id: 5, description: "新概述\n第二行" } },
+    ]);
+    expect(calls.find((c) => c.method === "PUT")?.init.body).toContain(JSON.stringify({ description: "新概述\n第二行" }).slice(1, -1));
+    expect(results[0]).toMatchObject({ ok: false, changed: ["description", "notes"], notApplied: ["status_id"] });
+    expect(results[0]!.error).toContain("notes 已寫入");
+    expect(summary).toEqual({ ok: 0, fail: 1, total: 1 });
+  });
+
+  it("讀回全部生效 → ok: true", async () => {
+    const { fetch } = fakeFetch({
+      "PUT /issues/7.json": { status: 204 },
+      "GET /issues/7.json": {
+        body: {
+          issue: {
+            id: 7,
+            project: { id: 1, name: "P" },
+            tracker: { id: 5, name: "任務" },
+            status: { id: 3, name: "已解決" },
+            estimated_hours: 4,
+          },
+        },
+      },
+    });
+    const client = createClient({ apiKey: "k", fetch });
+    const { results } = await applyUpdates(client, [{ key: 7, fields: { status_id: 3, estimated_hours: 4 } }]);
+    expect(results[0]).toEqual({ key: 7, ok: true, changed: ["estimated_hours", "status_id"] });
   });
 });
 

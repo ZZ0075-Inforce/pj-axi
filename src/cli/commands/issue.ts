@@ -143,8 +143,17 @@ export const issueList: Command = {
     limit: { type: "string" },
     fields: { type: "string" },
   },
-  notes: [`--fields 可加：${LIST_EXTRA_FIELDS.join(", ")}`],
+  notes: [
+    `--fields 可加：${LIST_EXTRA_FIELDS.join(", ")}`,
+    "--query 吃存檔查詢：條件完全照存檔走，LawPJ 會忽略其他篩選，所以不能和 --project／--status 等並用。",
+  ],
   async run(ctx, v) {
+    if (str(v.query)) {
+      const clash = ["project", "status", "anyone", "updated-since", "updated-by-me", "parent"].filter((k) => v[k] !== undefined);
+      if (clash.length) {
+        throw new UsageError(`--query 不能和 ${clash.map((k) => `--${k}`).join("、")} 並用：帶了存檔查詢，LawPJ 會忽略其他篩選`);
+      }
+    }
     const c = ctx();
     const status = str(v.status);
     if (status && !["open", "closed", "all"].includes(status)) throw new UsageError("--status 要是 open／closed／all");
@@ -253,12 +262,14 @@ export const issueCreate: Command = {
 
 export const issueUpdate: Command = {
   name: "issue update",
-  summary: "依 plan 更新 issue：討論、狀態、指派、日期、預估（預設只預覽，--apply 才寫入）",
+  summary: "依 plan 更新 issue：討論、狀態、指派、日期、預估、概述（預設只預覽，--apply 才寫入）",
   usage: "pj-axi issue update --plan <plan.json|-> [--apply]",
   options: { plan: { type: "string" }, ...APPLY_OPTION },
   notes: [
     'plan：{"targets":[{"key":210459,"notes":"原因：…\\n處理：…"},{"key":210461,"notes":"已修正，麻煩重測","status_id":6,"assigned_to_id":123}]}',
-    "可改欄位：notes, status_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours。",
+    "可改欄位：notes, status_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description。",
+    "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。",
+    "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
     "討論送出後收不回；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
     "名稱換 id：pj-axi ref statuses／pj-axi ref members --issue <id>。",
   ],
@@ -280,15 +291,27 @@ export const issueUpdate: Command = {
         estimated: p.after.estimatedHours !== undefined ? `${p.before.estimatedHours ?? "（無）"} → ${p.after.estimatedHours}` : undefined,
       }),
     );
+    // 概述整段取代：前後全文並列給人核對（表格欄位放不下多行文字）
+    const descriptions = previews
+      .filter((p) => p.after.description !== undefined)
+      .map((p) => ({ id: p.key, before: p.before.description || "（空白）", after: p.after.description, mode: "整段取代" }));
     const notes = previews.filter((p) => p.notes).map((p) => ({ id: p.key, notes: p.notes }));
     if (!bool(v.apply)) {
-      print({ mode: "preview", targets: rows, notes, warnings }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
+      print({ mode: "preview", targets: rows, notes, descriptions, warnings }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
       return;
     }
     const { results, summary } = await applyUpdates(c.client, targets);
     print(
-      { mode: "applied", summary, results: results.map((r) => compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), error: r.error })) },
-      [`讀回確認：pj-axi issue get ${targets[0]!.key} --journals`],
+      {
+        mode: "applied",
+        summary,
+        results: results.map((r) =>
+          compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
+        ),
+      },
+      summary.fail
+        ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", `看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]
+        : [`看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`],
     );
     if (summary.fail) process.exitCode = 1;
   },

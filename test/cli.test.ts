@@ -79,4 +79,46 @@ describe("cli", () => {
     expect(cap.get()).toContain("mode: preview");
     expect(calls.some((c) => c.method !== "GET")).toBe(false);
   });
+
+  it("api get：path 透傳、--query 只在第一個 = 切、預設帶 set_filter", async () => {
+    const { factory, calls } = ctxWith({ "GET /issues/9.json": { body: { issue: { id: 9 } } } });
+    const cap = capture();
+    const code = await main(["api", "get", "issues/9.json", "--query", "include=children,relations", "--query", "a=b=c"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(cap.get()).toContain("mode: raw");
+    const q = calls[0]!.query;
+    expect(q.get("include")).toBe("children,relations");
+    expect(q.get("a")).toBe("b=c");
+    expect(q.get("set_filter")).toBe("1");
+  });
+
+  it("api get --no-set-filter 真的不帶 set_filter", async () => {
+    const { factory, calls } = ctxWith({ "GET /news.json": { body: { news: [] } } });
+    const cap = capture();
+    await main(["api", "get", "/news.json", "--no-set-filter"], factory);
+    cap.restore();
+    expect(calls[0]!.query.has("set_filter")).toBe(false);
+  });
+
+  it("api get 拒絕完整網址與 path 內的 query（金鑰不能送到別的主機）", async () => {
+    for (const path of ["https://evil.example/x.json", "//evil.example/x.json", "C:/Program Files/Git/issues.json", "/issues.json?a=1"]) {
+      const { factory, calls } = ctxWith({});
+      const cap = capture();
+      const code = await main(["api", "get", path], factory);
+      cap.restore();
+      expect(code).toBe(2);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("issue list --query 與其他篩選並用 → exit 2（LawPJ 會靜默忽略其他篩選）", async () => {
+    const { factory, calls } = ctxWith({});
+    const cap = capture();
+    const code = await main(["issue", "list", "--query", "832", "--status", "closed"], factory);
+    cap.restore();
+    expect(code).toBe(2);
+    expect(cap.get()).toContain("--status");
+    expect(calls).toHaveLength(0);
+  });
 });
