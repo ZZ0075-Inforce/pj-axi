@@ -49,6 +49,7 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | 概述補充段的統一標題（2026-09-23 改） | 截圖（`upload --to description`）與 AI（`issue update` 的 `description_append`）共用 `h4. ▼ YYYY-MM-DD <login>`，格式與讀回核對在 `src/core/description.ts`。之前寫入的段落標題是「▼ 截圖補充 …」，不回頭改 |
 | `issue update` 的 `description_append`（2026-09-24） | 預覽＝`descriptions` 表 `mode: 附加到最下方`；`--apply` 讀最新概述接上補充段、一次 PUT、讀回核對，`ok: true`。原有三段補充段完整保留 |
 | `issue update` 改優先級（2026-09-24） | 「任務」新建立、子任務已撤銷的 #214808：正常-七日內 → 高-五日內 → 改回，兩次讀回都生效（一般使用者角色可改、沒被子任務推導擋下） |
+| `issue create` 帶 `priority_id`（2026-09-24） | 在 #214808 底下建 #214866、`priority_id: 3`，讀回「高-五日內處理」。測完改「已撤銷」 |
 | `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
 
 甘特寫入的兩個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`）：

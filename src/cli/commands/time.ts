@@ -8,6 +8,7 @@ import {
   getGantt,
   getIssue,
   getTimeEntry,
+  latestTimeEntryByIssue,
   LawpjError,
   listActivity,
   listAllowedStatuses,
@@ -16,8 +17,6 @@ import {
   listMembers,
   listPriorities,
   listStatuses,
-  latestTimeEntryByIssue,
-  touchedIssues,
   listTimeActivities,
   listTimeEntries,
   listTrackers,
@@ -25,6 +24,7 @@ import {
   planDiff,
   setAllocations,
   todayLocal,
+  touchedIssues,
   validateTimeEntry,
   workdays,
   isDate,
@@ -86,6 +86,7 @@ export const timeTouched: Command = {
     const out: Record<string, unknown> = {
       date,
       loggedHours: logged.totalHours,
+      totalCount: touched.length,
       issues: touched.map((t) => {
         const l = byIssue.get(t.id);
         return {
@@ -94,7 +95,7 @@ export const timeTouched: Command = {
           journals: t.journalCount,
           created: t.created,
           logged: loggedBy.get(t.id) ?? 0,
-          lastActivity: l ? `${l.activity.name}(${l.activity.id})` : "",
+          lastActivity: l ? `${l.activity.name} (${l.activity.id})` : "",
           lastComments: l?.comments ?? "",
           lastOn: l?.spentOn ?? "",
         };

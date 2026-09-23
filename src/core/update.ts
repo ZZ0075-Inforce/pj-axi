@@ -12,7 +12,7 @@ import { type Client, LawpjError } from "./client.ts";
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
-import { listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
+import { findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
   "notes",
@@ -170,13 +170,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
       after.status = s.name;
     }
     if (t.fields.priority_id !== undefined) {
-      const pr = priorities.find((x) => x.id === t.fields.priority_id);
-      if (!pr) {
-        throw new LawpjError("invalid_input", `priority_id ${t.fields.priority_id} 不存在`, {
-          hint: `可用：${priorities.map((x) => `${x.name}(${x.id})`).join("、")}；pj-axi ref priorities`,
-        });
-      }
-      after.priority = pr.name;
+      after.priority = findPriority(priorities, t.fields.priority_id).name;
     }
     if (t.fields.assigned_to_id !== undefined) {
       const assignable = await listAssignable(client, t.key);

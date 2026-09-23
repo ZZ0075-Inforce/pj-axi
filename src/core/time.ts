@@ -17,7 +17,7 @@ export type TimeEntry = {
   createdOn?: string;
 };
 
-export type RawTimeEntry = {
+type RawTimeEntry = {
   id: number;
   project: Named;
   issue?: { id: number };
@@ -29,7 +29,7 @@ export type RawTimeEntry = {
   created_on?: string;
 };
 
-export const normalizeTimeEntry = (t: RawTimeEntry): TimeEntry => ({
+const normalizeTimeEntry = (t: RawTimeEntry): TimeEntry => ({
   id: t.id,
   issueId: t.issue?.id,
   project: t.project,
@@ -48,6 +48,10 @@ export type TimeEntryFilter = {
   issueId?: number;
   from?: string;
   to?: string;
+  /** 例：`spent_on:desc,created_on:desc`（實測有效；`id:desc` 無效）。 */
+  sort?: string;
+  /** 最多取幾筆（預設全部）。有給時 `totalHours` 只加總取回的那幾筆。 */
+  limit?: number;
 };
 
 /** 日期區間轉成 `spent_on` 篩選（純函式）。 */
@@ -76,7 +80,8 @@ export async function listTimeEntries(
     project_id: f.projectId,
     issue_id: f.issueId,
     spent_on: spentOnFilter(f.from, f.to),
-  });
+    sort: f.sort,
+  }, { max: f.limit });
   const entries = items.map(normalizeTimeEntry);
   return { entries, totalCount, totalHours: roundHours(entries.reduce((s, e) => s + e.hours, 0)) };
 }

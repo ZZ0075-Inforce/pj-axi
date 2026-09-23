@@ -6,7 +6,7 @@ import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl } from "./issues.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
-import { listPriorities, listTrackers } from "./ref.ts";
+import { findPriority, listPriorities, listTrackers } from "./ref.ts";
 
 export type IssueFields = {
   subject: string;
@@ -124,28 +124,19 @@ const usedPriorities = (tree: ValidNode[], out = new Set<number>()): Set<number>
   return out;
 };
 
-/** 檢查 tree 用到的優先級都存在，回 id → 名稱。 */
-async function resolvePriorityNames(client: Client, tree: ValidNode[]): Promise<Record<number, string> | undefined> {
+/** 檢查 tree 用到的優先級都存在，回 `{ priorityNames }`；沒用到就回 `{}`、不查表。 */
+async function resolvePriorityNames(client: Client, tree: ValidNode[]): Promise<Pick<CreateTarget, "priorityNames">> {
   const used = usedPriorities(tree);
-  if (used.size === 0) return undefined;
+  if (used.size === 0) return {};
   const all = await listPriorities(client);
-  const out: Record<number, string> = {};
-  for (const id of used) {
-    const p = all.find((x) => x.id === id);
-    if (!p) {
-      throw new LawpjError("invalid_input", `priority_id ${id} 不存在`, {
-        hint: `可用：${all.map((x) => `${x.name}(${x.id})`).join("、")}；pj-axi ref priorities`,
-      });
-    }
-    out[id] = p.name;
-  }
-  return out;
+  return { priorityNames: Object.fromEntries([...used].map((id) => [id, findPriority(all, id).name])) };
 }
 
 /** 解析目標（查專案／父 issue／追蹤類型），不建立任何東西。 */
 export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan): Promise<CreateTarget> {
   const me = await currentUser(client);
   const trackers = await listTrackers(client);
+  const priority = await resolvePriorityNames(client, plan.tree);
   const trackerName = (id: number) => {
     const t = trackers.find((x) => x.id === id);
     if (!t) throw new LawpjError("invalid_input", `tracker_id ${id} 不存在；可用：${trackers.map((x) => `${x.id}=${x.name}`).join("、")}`);
@@ -154,8 +145,7 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
   if (plan.mode === "requirement") {
     const p = await resolveProject(client, String(plan.key));
     const trackerId = plan.trackerId!;
-    const priorityNames = await resolvePriorityNames(client, plan.tree);
-    return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id, ...(priorityNames ? { priorityNames } : {}) };
+    return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id, ...priority };
   }
   const parent = await getIssue(client, Number(plan.key));
   // 沒指定就沿用父 issue 的追蹤類型——但父是里程碑時，子任務會變成「里程碑」，不是使用者要的
@@ -165,7 +155,6 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     });
   }
   const trackerId = plan.trackerId ?? parent.tracker.id;
-  const priorityNames = await resolvePriorityNames(client, plan.tree);
   return {
     projectId: parent.project.id,
     projectName: parent.project.name,
@@ -174,7 +163,7 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     parentIssueId: parent.id,
     parentSubject: parent.subject,
     defaultAssigneeId: me.id,
-    ...(priorityNames ? { priorityNames } : {}),
+    ...priority,
   };
 }
 

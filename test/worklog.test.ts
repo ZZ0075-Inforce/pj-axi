@@ -97,10 +97,11 @@ describe("worklog：API", () => {
       { issueId: 20, entryId: 5, activity: { id: 9, name: "系統開發" }, comments: "c5", hours: 1, spentOn: "2025-01-02" },
     ]);
     const windowCall = calls.find((c) => !c.query.get("issue_id"))!;
-    expect([windowCall.query.get("user_id"), windowCall.query.get("spent_on")]).toEqual(["651", ">=2026-08-25"]);
+    expect([windowCall.query.get("user_id"), windowCall.query.get("spent_on")]).toEqual(["651", "><2026-08-25|2026-09-24"]);
     const perIssue = calls.filter((c) => c.query.get("issue_id"));
     expect(perIssue.map((c) => c.query.get("issue_id"))).toEqual(["20", "30", "40"]);
-    expect(perIssue[0]!.query.get("sort")).toBe("spent_on:desc,created_on:desc");
+    // 查過去日期時不能拿到那天之後的工時
+    expect([perIssue[0]!.query.get("sort"), perIssue[0]!.query.get("spent_on")]).toEqual(["spent_on:desc,created_on:desc", "<=2026-09-24"]);
   });
 
   it("listTimeEntries 的日期一律轉成 spent_on（實測只帶 from 或 to 時會被靜默忽略）", async () => {
@@ -195,6 +196,15 @@ describe("worklog：純函式", () => {
 
       const over = predictWorklog({ ...base, loggedHours: 8, browse: [{ issueId: 1, seconds: 100 }] });
       expect(over).toMatchObject({ remaining: 0, browseHours: 0, total: 0 });
+    });
+
+    it("已在固定項的 issue 從 browse 剔除，不重複分配", () => {
+      const r = predictWorklog({ ...base, targetHours: 3, fixed: [{ issueId: 1, hours: 1 }], browse: [{ issueId: 1, seconds: 900 }, { issueId: 2, seconds: 100 }] });
+      expect(r.rows).toEqual([
+        { issueId: 1, hours: 1, source: "fixed" },
+        { issueId: 2, hours: 2, source: "browse" },
+      ]);
+      expect(r.total).toBe(3);
     });
 
     it("browse 同一張出現兩次就合併", () => {

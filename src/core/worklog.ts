@@ -8,10 +8,10 @@
 // - `/time_entries.json` 的 `issue_id` **不吃多個 id**（逗號、`|`、`f[]`/`v[]` 都只取第一個或整個被忽略），
 //   所以「最近一筆」先用近期窗一次撈我的工時，窗內沒有的才逐張補查。
 
-import { type Client, LawpjError, type Query } from "./client.ts";
+import { type Client, LawpjError } from "./client.ts";
 import { addDays, toLocal, todayLocal } from "./dates.ts";
 import { getIssue, listIssues, type Named } from "./issues.ts";
-import { listTimeEntries, normalizeTimeEntry, type RawTimeEntry, type TimeEntry } from "./time.ts";
+import { listTimeEntries, type TimeEntry } from "./time.ts";
 
 /** 有限並行的 map（保留輸入順序）。 */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -42,6 +42,8 @@ export type TouchedIssue = {
 /**
  * 某天（台灣時間 `YYYY-MM-DD`）「我」動過的 issue：當天有我寫的 journal，或當天我建立的。依最後動的時間新到舊。
  * 請求數＝2＋候選張數（候選＝我曾更新過、且當天之後有人更新過的 issue），逐張讀 journals 以 `concurrency` 並行。
+ * 候選不能用更新時間設上限（issue 的更新時間是**最後一次**，當天動過之後別人再改也會更晚），所以日期越早
+ * 候選越多、越慢——設計給今天與最近幾天用。候選全部讀、不截斷。
  * 只登工時不算「動過」（工時不產生 journal）；要已登的看 `listTimeEntries`。
  */
 export async function touchedIssues(
@@ -52,8 +54,8 @@ export async function touchedIssues(
 ): Promise<TouchedIssue[]> {
   const onDate = (iso?: string) => !!iso && toLocal(iso).date === date;
   const [{ issues: candidates }, { issues: authored }] = await Promise.all([
-    listIssues(client, { updatedBy: userId, updatedSince: date, status: "all", limit: 1000 }),
-    listIssues(client, { author: userId, createdSince: date, status: "all", limit: 1000 }),
+    listIssues(client, { updatedBy: userId, updatedSince: date, status: "all", limit: Number.POSITIVE_INFINITY }),
+    listIssues(client, { author: userId, createdSince: date, status: "all", limit: Number.POSITIVE_INFINITY }),
   ]);
   const createdToday = new Map(authored.filter((i) => onDate(i.createdOn)).map((i) => [i.id, i]));
   const checked = await mapLimit(candidates, opts.concurrency ?? 6, async (c) => {
@@ -95,8 +97,8 @@ const toLatest = (e: TimeEntry): LatestTimeEntry => ({
 });
 
 /**
- * 每張 issue「我」最近一筆工時（活動＋備註），填工時時沿用。回傳順序同 `issueIds`；沒有歷史的 id 不回。
- * 先撈 `today` 往前 `windowDays` 天我的全部工時（通常 1 個請求），窗內沒有的再逐張查 1 筆。
+ * 每張 issue「我」在 `today`（含）以前最近一筆工時（活動＋備註），填工時時沿用。回傳順序同 `issueIds`；
+ * 沒有歷史的 id 不回。先撈 `today` 往前 `windowDays` 天我的全部工時（通常 1 個請求），窗內沒有的再逐張查。
  * 看不到（403）或不存在（404）的 issue 當作沒有歷史。
  */
 export async function latestTimeEntryByIssue(
@@ -107,25 +109,24 @@ export async function latestTimeEntryByIssue(
 ): Promise<LatestTimeEntry[]> {
   const ids = [...new Set(issueIds)];
   if (ids.length === 0) return [];
-  const from = addDays(opts.today ?? todayLocal(), -(opts.windowDays ?? 30));
-  const { entries } = await listTimeEntries(client, { userId, from });
+  const to = opts.today ?? todayLocal();
+  const { entries } = await listTimeEntries(client, { userId, from: addDays(to, -(opts.windowDays ?? 30)), to });
   const found = new Map<number, TimeEntry>();
   for (const e of [...entries].sort(newerFirst)) {
     if (e.issueId !== undefined && ids.includes(e.issueId) && !found.has(e.issueId)) found.set(e.issueId, e);
   }
   const missing = ids.filter((id) => !found.has(id));
   await mapLimit(missing, opts.concurrency ?? 6, async (id) => {
-    const q: Query = { user_id: userId, issue_id: id, sort: "spent_on:desc,created_on:desc", limit: 100 };
-    let data: { time_entries?: RawTimeEntry[] };
+    let latest: TimeEntry[];
     try {
-      data = await client.get<{ time_entries?: RawTimeEntry[] }>("/time_entries.json", q);
+      ({ entries: latest } = await listTimeEntries(client, { userId, issueId: id, to, sort: "spent_on:desc,created_on:desc", limit: 100 }));
     } catch (e) {
       // 看不到的 issue（403）或不存在的（404）就當沒有歷史
       if (e instanceof LawpjError && (e.code === "forbidden" || e.code === "not_found")) return;
       throw e;
     }
     // 防萬一（未實測）：若 issue_id 連子任務的工時一起回，只取這張自己的
-    const e = (data.time_entries ?? []).map(normalizeTimeEntry).find((x) => x.issueId === id);
+    const e = latest.find((x) => x.issueId === id);
     if (e) found.set(id, e);
   });
   return ids.flatMap((id) => (found.has(id) ? [toLatest(found.get(id)!)] : []));
@@ -169,7 +170,7 @@ export type WorklogInput = {
 export type WorklogRow = { issueId: number; hours: number; source: "fixed" | "browse" };
 
 export type WorklogPrediction = {
-  /** 固定項照列，接著 browse（同一張合併、順序依第一次出現）。會議沒有 issue，只算進 meetingHours。 */
+  /** 固定項照列，接著 browse（同一張合併、順序依第一次出現、固定項已有的剔除）。會議沒有 issue，只算進 meetingHours。 */
   rows: WorklogRow[];
   fixedHours: number;
   meetingHours: number;
@@ -186,13 +187,18 @@ const r2 = (h: number) => Math.round(h * 100) / 100;
 /**
  * 預填（純函式）：剩餘時數依 browse 秒數比例分配，以 0.5h 為一格，最大餘數法讓總和剛好等於剩餘；
  * 秒數 0 的得 0h。餘數同分時給秒數多的，再同就給先出現的。
+ * 已列在固定項的 issue 從 browse 剔除（不另列、不分配），免得同一張登兩筆。
  */
 export function predictWorklog(input: WorklogInput): WorklogPrediction {
   const fixedHours = r2(sum(input.fixed.map((f) => f.hours)));
   const meetings = r2(sum(input.meetings.map((m) => m.hours)));
   const raw = input.targetHours - input.loggedHours - fixedHours - meetings;
   const units = Math.max(0, Math.floor(raw * 2 + 1e-9));
-  const browse = aggregateBrowse(input.browse);
+  const fixedIds = new Set(input.fixed.map((f) => f.issueId));
+  const browse = aggregateVisits(
+    input.browse.filter((b) => !fixedIds.has(b.issueId)).map((b) => ({ issueId: b.issueId, durationSec: b.seconds })),
+    Number.POSITIVE_INFINITY,
+  );
   const totalSec = sum(browse.map((b) => b.seconds));
   const alloc = browse.map((b, i) => {
     const quota = totalSec > 0 ? (units * b.seconds) / totalSec : 0;
@@ -217,10 +223,4 @@ export function predictWorklog(input: WorklogInput): WorklogPrediction {
     browseHours,
     total: r2(fixedHours + meetings + browseHours),
   };
-}
-
-function aggregateBrowse(browse: BrowseTime[]): BrowseTime[] {
-  const by = new Map<number, number>();
-  for (const b of browse) by.set(b.issueId, (by.get(b.issueId) ?? 0) + (Number.isFinite(b.seconds) && b.seconds > 0 ? b.seconds : 0));
-  return [...by].map(([issueId, seconds]) => ({ issueId, seconds }));
 }

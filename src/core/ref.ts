@@ -28,6 +28,17 @@ export async function listPriorities(client: Client): Promise<Priority[]> {
   return (data.issue_priorities ?? []).map((p) => ({ id: p.id, name: p.name, isDefault: Boolean(p.is_default) }));
 }
 
+/** 從清單取出優先級；不存在就丟 `invalid_input`，hint 列出可用的（純函式）。 */
+export function findPriority(all: Priority[], id: number): Priority {
+  const p = all.find((x) => x.id === id);
+  if (!p) {
+    throw new LawpjError("invalid_input", `priority_id ${id} 不存在`, {
+      hint: `可用：${all.map((x) => `${x.name}(${x.id})`).join("、")}；pj-axi ref priorities`,
+    });
+  }
+  return p;
+}
+
 /** 全域狀態清單。**不等於**某張 issue 現在能轉去的狀態——那由 workflow（角色 × 追蹤類型）決定；要問某張 issue 用 `listAllowedStatuses`。 */
 export async function listStatuses(client: Client): Promise<Status[]> {
   const data = await client.get<{ issue_statuses?: { id: number; name: string; is_closed?: boolean }[] }>(
