@@ -6,7 +6,7 @@ CLI 遵循 [axi.md](https://axi.md/)：TOON 輸出、預設少欄位、明確空
 
 兩個消費者：
 
-- **CLI**（`src/cli/`）：Claude Code 的 `/inforce:pj-query`、`/inforce:pj-write` 呼叫它。
+- **CLI**（`src/cli/`）：Claude Code 的 `/inforce:pj-axi` skill 呼叫它（2026-09-23 前是 `pj-query`／`pj-write` 兩支，已合併）。
 - **SlimeKit**（`../SlimeKit`）：以 `link:../pj-axi` 直接 import `src/core/` 的 TS 原始碼。
   所以 core **不准依賴 node 或 DOM**（`tsconfig.json` 以 `types: []` 守住）。
 
