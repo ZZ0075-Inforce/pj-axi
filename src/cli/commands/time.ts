@@ -1,0 +1,324 @@
+// time list｜create｜delete、activity、gantt get｜set、ref …、home（無參數）
+
+import {
+  addDays,
+  allocationWrites,
+  createTimeEntry,
+  deleteTimeEntry,
+  getGantt,
+  getIssue,
+  getTimeEntry,
+  LawpjError,
+  listActivity,
+  listIssues,
+  listMembers,
+  listStatuses,
+  listTimeActivities,
+  listTimeEntries,
+  listTrackers,
+  parseIssueId,
+  planDiff,
+  setAllocations,
+  todayLocal,
+  validateTimeEntry,
+  workdays,
+  isDate,
+  type CellEdit,
+} from "../../core/index.ts";
+import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
+import { readJson } from "../context.ts";
+import { compact, print, UsageError } from "../output.ts";
+
+export const timeList: Command = {
+  name: "time list",
+  summary: "列我的工時（預設今天）",
+  usage: "pj-axi time list [--date <日期|today>] [--from <日期> --to <日期>] [--issue <id>] [--anyone]",
+  options: { date: { type: "string" }, from: { type: "string" }, to: { type: "string" }, issue: { type: "string" }, anyone: { type: "boolean" } },
+  notes: ["--issue 給了而沒給日期時，列該 issue 的全部工時（不限今天）。"],
+  async run(ctx, v) {
+    const c = ctx();
+    const issueId = str(v.issue) ? parseIssueId(str(v.issue)!) : undefined;
+    let from = dateArg(v.from, "from");
+    let to = dateArg(v.to, "to");
+    const date = dateArg(v.date, "date");
+    if (date) from = to = date;
+    if (!from && !to && issueId === undefined) from = to = todayLocal();
+    const userId = bool(v.anyone) ? undefined : (await c.me()).id;
+    const { entries, totalCount, totalHours } = await listTimeEntries(c.client, { userId, issueId, from, to });
+    const out: Record<string, unknown> = {
+      range: from || to ? `${from ?? ""}~${to ?? ""}` : "全部",
+      totalCount,
+      totalHours,
+      entries: entries.map((e) => ({ id: e.id, date: e.spentOn, issue: e.issueId ?? "", hours: e.hours, activity: e.activity.name, comments: e.comments })),
+    };
+    if (entries.length === 0) out.message = "這段期間沒有工時";
+    print(out, ["登工時：pj-axi time create --plan <entries.json>"]);
+  },
+};
+
+export const timeCreate: Command = {
+  name: "time create",
+  summary: "依 plan 登工時（預設只預覽，--apply 才寫入）",
+  usage: "pj-axi time create --plan <entries.json|-> [--apply]",
+  options: { plan: { type: "string" }, ...APPLY_OPTION },
+  notes: [
+    'plan：{"entries":[{"issue_id":214808,"hours":1.5,"activity_id":9,"comments":"單元測試","spent_on":"2026-09-23"}]}',
+    "activity_id 必填（LawPJ 沒有預設活動）：pj-axi ref activities。",
+  ],
+  async run(ctx, v) {
+    const planPath = str(v.plan);
+    if (!planPath) throw new UsageError("缺少 --plan", [this.usage]);
+    const raw = readJson(planPath) as { entries?: unknown };
+    const list = Array.isArray(raw) ? raw : raw.entries;
+    if (!Array.isArray(list) || list.length === 0) throw new LawpjError("invalid_input", "plan.entries 為空");
+    const entries = list.map((e, i) => validateTimeEntry((e ?? {}) as Record<string, unknown>, i));
+    const c = ctx();
+    const acts = await listTimeActivities(c.client);
+    const actName = (id: number) => {
+      const a = acts.find((x) => x.id === id);
+      if (!a) throw new LawpjError("invalid_input", `activity_id ${id} 不存在；用 pj-axi ref activities 查`);
+      return a.name;
+    };
+    const subjects = new Map<number, string>();
+    for (const id of new Set(entries.map((e) => e.issueId))) subjects.set(id, (await getIssue(c.client, id)).subject);
+    const rows = entries.map((e) => ({ date: e.spentOn, issue: e.issueId, subject: subjects.get(e.issueId) ?? "", hours: e.hours, activity: actName(e.activityId), comments: e.comments }));
+    const total = Math.round(entries.reduce((s, e) => s + e.hours, 0) * 100) / 100;
+    if (!bool(v.apply)) {
+      print({ mode: "preview", count: rows.length, totalHours: total, entries: rows }, ["確認後同一指令加 --apply 才會登"]);
+      return;
+    }
+    const results: Record<string, unknown>[] = [];
+    let fail = 0;
+    for (const e of entries) {
+      try {
+        const t = await createTimeEntry(c.client, e);
+        results.push({ ok: true, id: t.id, date: t.spentOn, issue: e.issueId, hours: t.hours });
+      } catch (err) {
+        fail++;
+        results.push({ ok: false, id: "", date: e.spentOn, issue: e.issueId, hours: e.hours, error: (err as Error).message });
+      }
+    }
+    print({ mode: "applied", summary: { ok: entries.length - fail, fail, total: entries.length }, results }, ["pj-axi time list --date today"]);
+    if (fail) process.exitCode = 1;
+  },
+};
+
+export const timeDelete: Command = {
+  name: "time delete",
+  summary: "刪一筆工時（預設只預覽，--apply 才刪）",
+  usage: "pj-axi time delete <time_entry_id> [--apply]",
+  options: { ...APPLY_OPTION },
+  async run(ctx, v, pos) {
+    const id = intArg(needPositional(pos, 0, "time_entry_id", this.usage), "time_entry_id")!;
+    const c = ctx();
+    const t = await getTimeEntry(c.client, id);
+    const row = { id: t.id, date: t.spentOn, issue: t.issueId ?? "", hours: t.hours, activity: t.activity.name, comments: t.comments };
+    if (!bool(v.apply)) {
+      print({ mode: "preview", delete: row }, ["確認後加 --apply 才會刪"]);
+      return;
+    }
+    await deleteTimeEntry(c.client, id);
+    print({ mode: "applied", deleted: row });
+  },
+};
+
+export const activity: Command = {
+  name: "activity",
+  summary: "我在 LawPJ 寫入過的事件（建 issue、改欄位、討論、附件、工時）；預設今天",
+  usage: "pj-axi activity [--date <日期|today>] [--all]",
+  options: { date: { type: "string" }, all: { type: "boolean" } },
+  notes: ["不含瀏覽：只看不改的 issue 不會出現。時間已換成台灣時間。"],
+  async run(ctx, v) {
+    const c = ctx();
+    const me = await c.me();
+    const date = bool(v.all) ? undefined : (dateArg(v.date, "date") ?? todayLocal());
+    const events = await listActivity(c.client, me.id, { date });
+    const out: Record<string, unknown> = {
+      date: date ?? "全部",
+      totalCount: events.length,
+      events: events.slice(0, 200).map((e) => ({ time: `${e.localDate} ${e.localTime}`, type: e.type, issue: e.issueId ?? "", title: e.title })),
+    };
+    if (events.length === 0) out.message = "這天沒有任何寫入事件";
+    print(out);
+  },
+};
+
+export const ganttGet: Command = {
+  name: "gantt get",
+  summary: "甘特逐日分配（預設：我、從今天起 10 個工作日、未結案）",
+  usage: "pj-axi gantt get [--from <日期>] [--to <日期>] [--days N] [--include-closed]",
+  options: { from: { type: "string" }, to: { type: "string" }, days: { type: "string" }, "include-closed": { type: "boolean" } },
+  notes: ["cells 欄：日期=時數，* 表示手動調整分配（custom）。父 issue 的時數是子任務合計，不要重複算。"],
+  async run(ctx, v) {
+    const c = ctx();
+    const me = await c.me();
+    const from = dateArg(v.from, "from") ?? todayLocal();
+    const days = workdays(from, intArg(v.days, "days") ?? 10);
+    const to = dateArg(v.to, "to") ?? days[days.length - 1]!;
+    const window = str(v.to) ? dateRange(from, to).filter((d) => !isWeekendDate(d)) : days;
+    const { issues } = await getGantt(c.client, { assigneeId: me.id, from, to });
+    const shown = issues.filter((i) => bool(v["include-closed"]) || !i.closed);
+    const parents = new Set(shown.map((i) => i.parentIssueId).filter(Boolean));
+    const totals: Record<string, number> = {};
+    const rows = shown.map((i) => {
+      const cells = window
+        .filter((d) => (i.resources[d]?.hours ?? 0) > 0)
+        .map((d) => `${d.slice(5)}=${i.resources[d]!.hours}${i.resources[d]!.custom ? "*" : ""}`)
+        .join(" ");
+      if (!parents.has(i.id)) for (const d of window) totals[d] = (totals[d] ?? 0) + (i.resources[d]?.hours ?? 0);
+      return {
+        id: i.id,
+        name: i.name,
+        remaining: i.estimatedHours !== undefined ? Math.round((i.estimatedHours - i.spentHours) * 100) / 100 : "",
+        start: i.startDate ?? "",
+        due: i.dueDate ?? "",
+        parent: parents.has(i.id) ? "是" : "",
+        cells,
+      };
+    });
+    const out: Record<string, unknown> = {
+      window: `${window[0]}~${window[window.length - 1]}`,
+      totalCount: rows.length,
+      daily: window.map((d) => ({ date: d, hours: Math.round((totals[d] ?? 0) * 100) / 100 })),
+      issues: rows,
+    };
+    if (rows.length === 0) out.message = "這段期間甘特上沒有指派給你的 issue";
+    print(out, ["改分配：pj-axi gantt set --plan <cells.json>"]);
+  },
+};
+
+function dateRange(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+const isWeekendDate = (d: string) => {
+  const w = new Date(`${d}T00:00:00Z`).getUTCDay();
+  return w === 0 || w === 6;
+};
+
+export const ganttSet: Command = {
+  name: "gantt set",
+  summary: "改甘特逐日分配＋起訖貼齊（預設只預覽，--apply 才寫入）",
+  usage: "pj-axi gantt set --plan <cells.json|-> [--apply]",
+  options: { plan: { type: "string" }, ...APPLY_OPTION },
+  notes: [
+    'plan：{"from":"2026-09-24","to":"2026-10-07","cells":[{"issue":214808,"date":"2026-09-24","hours":2}]}',
+    "改過的格子一律寫成手動調整分配；有編輯的 issue 起訖兩端貼齊窗內第一個／最後一個有排時數的工作日。",
+  ],
+  async run(ctx, v) {
+    const planPath = str(v.plan);
+    if (!planPath) throw new UsageError("缺少 --plan", [this.usage]);
+    const p = readJson(planPath) as { from?: string; to?: string; cells?: { issue?: unknown; date?: unknown; hours?: unknown }[] };
+    if (!isDate(p.from) || !isDate(p.to) || p.from > p.to) throw new LawpjError("invalid_input", "plan.from／plan.to 要 YYYY-MM-DD 且 from ≤ to");
+    if (!Array.isArray(p.cells) || p.cells.length === 0) throw new LawpjError("invalid_input", "plan.cells 為空");
+    const window = dateRange(p.from, p.to).filter((d) => !isWeekendDate(d));
+    const edits: CellEdit[] = p.cells.map((cell, i) => {
+      const issueId = Number(cell.issue);
+      const hours = Number(cell.hours);
+      if (!Number.isInteger(issueId) || issueId <= 0) throw new LawpjError("invalid_input", `第 ${i + 1} 格缺 issue`);
+      if (!isDate(cell.date) || !window.includes(cell.date)) throw new LawpjError("invalid_input", `第 ${i + 1} 格的 date 不在窗內工作日：${String(cell.date)}`);
+      if (!(hours >= 0) || hours > 24) throw new LawpjError("invalid_input", `第 ${i + 1} 格的 hours 要介於 0～24`);
+      return { issueId, date: cell.date, hours };
+    });
+    const c = ctx();
+    const me = await c.me();
+    const { issues } = await getGantt(c.client, { assigneeId: me.id, from: p.from, to: p.to });
+    const known = new Set(issues.map((i) => i.id));
+    const missing = [...new Set(edits.map((e) => e.issueId))].filter((id) => !known.has(id));
+    if (missing.length) {
+      throw new LawpjError("invalid_input", `這些 issue 不在你的甘特資源裡（沒指派給你或已結案）：${missing.join(", ")}`);
+    }
+    const diff = planDiff(issues, edits, window);
+    const out: Record<string, unknown> = {
+      allocations: diff.allocations.map((a) => ({ issue: a.issueId, date: a.date, before: a.before, after: a.after })),
+      dates: diff.dates.map((d) =>
+        compact({
+          issue: d.issueId,
+          start: d.startAfter ? `${d.startBefore ?? "（無）"} → ${d.startAfter}` : undefined,
+          due: d.dueAfter ? `${d.dueBefore ?? "（無）"} → ${d.dueAfter}` : undefined,
+        }),
+      ),
+    };
+    if (diff.allocations.length === 0 && diff.dates.length === 0) {
+      print({ mode: "preview", message: "沒有任何變更" });
+      return;
+    }
+    if (!bool(v.apply)) {
+      print({ mode: "preview", ...out }, ["確認後同一指令加 --apply 才會寫入"]);
+      return;
+    }
+    // 先改起訖再寫分配：分配超出起訖可能被系統重攤或擋下
+    const dateResults: Record<string, unknown>[] = [];
+    for (const d of diff.dates) {
+      const issue: Record<string, string> = {};
+      if (d.startAfter) issue.start_date = d.startAfter;
+      if (d.dueAfter) issue.due_date = d.dueAfter;
+      try {
+        await c.client.send("PUT", `/issues/${d.issueId}.json`, { issue });
+        dateResults.push({ issue: d.issueId, ok: true });
+      } catch (e) {
+        dateResults.push({ issue: d.issueId, ok: false, error: (e as Error).message });
+      }
+    }
+    await setAllocations(c.client, allocationWrites(issues, edits, window, me.id));
+    print({ mode: "applied", ...out, dateResults }, ["讀回確認：pj-axi gantt get"]);
+  },
+};
+
+export const ref: Command = {
+  name: "ref",
+  summary: "查表：trackers｜statuses｜activities｜members（--issue 或 --project）",
+  usage: "pj-axi ref <trackers|statuses|activities|members> [--issue <id>] [--project <project_id>]",
+  options: { issue: { type: "string" }, project: { type: "string" } },
+  notes: ["statuses 是全域清單，不等於某張 issue 現在能轉去的狀態（由 workflow 決定）。"],
+  async run(ctx, v, pos) {
+    const what = needPositional(pos, 0, "要查的表", this.usage);
+    const c = ctx();
+    if (what === "trackers") return print({ trackers: await listTrackers(c.client) });
+    if (what === "statuses") return print({ statuses: await listStatuses(c.client) });
+    if (what === "activities") {
+      const acts = await listTimeActivities(c.client);
+      return print({ activities: acts.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name })) });
+    }
+    if (what === "members") {
+      let projectId = intArg(v.project, "project");
+      if (projectId === undefined) {
+        const issueArg = str(v.issue);
+        if (!issueArg) throw new UsageError("members 要給 --issue <id> 或 --project <project_id>");
+        projectId = (await getIssue(c.client, parseIssueId(issueArg))).project.id;
+      }
+      const members = await listMembers(c.client, projectId);
+      return print({ projectId, totalCount: members.length, members });
+    }
+    throw new UsageError(`不認得的表：${what}`, [this.usage]);
+  },
+};
+
+/** 無參數：內容優先——我是誰、未結案數、今天已登（AXI 原則 8）。 */
+export async function home(ctx: () => import("../context.ts").Ctx): Promise<void> {
+  const c = ctx();
+  const me = await c.me();
+  const today = todayLocal();
+  const [{ issues, totalCount }, { totalHours, entries }] = await Promise.all([
+    listIssues(c.client, { assignedTo: "me", sort: "updated_on:desc", limit: 5 }),
+    listTimeEntries(c.client, { userId: me.id, from: today, to: today }),
+  ]);
+  print(
+    {
+      bin: "pj-axi",
+      description: "LawPJ（Easy Redmine）查詢與寫入，給 AI 代理用的 CLI",
+      me: `${me.name} (id ${me.id})`,
+      today,
+      todayLogged: { hours: totalHours, entries: entries.length },
+      openIssues: totalCount,
+      recent: issues.map((i) => ({ id: i.id, subject: i.subject, status: i.status.name, project: i.project.name })),
+    },
+    [
+      "pj-axi issue get <id> --journals --attachments",
+      "pj-axi issue list --project <需求單號>",
+      "pj-axi time list --date today",
+      "pj-axi --help",
+    ],
+  );
+}

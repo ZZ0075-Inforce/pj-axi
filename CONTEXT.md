@@ -1,0 +1,20 @@
+# CONTEXT — 詞彙表
+
+本檔只收錄 LawPJ 領域詞彙的唯一定義，不含實作細節。實作決策見 `docs/adr/`。
+
+> **LawPJ**：公司的專案管理系統，架在 Easy Redmine（Redmine 4.0.3）上，網址 `lawpj.lawbroker.com.tw`。本 repo 所有詞彙都指 LawPJ 裡的東西。
+
+| 詞彙 | 英文／識別字 | 定義 |
+|---|---|---|
+| 需求單 | project（`ITX###-###` 代號，如 `ITG026-040`） | **需求單＝專案＝pj**，是同一個東西：Redmine 的一個 project，名稱以代號開頭。使用者說「需求單」「單號」「pj」「專案」都指它。**不是 issue**——「有工時的需求單」是專案層級的問題。 |
+| issue | issue（6 位數純數字 id，如 `214808`） | 某需求單底下的子任務／工項。可以有父子關係（父 issue 底下的子任務）。**刪不掉**，只能改成已關閉的狀態。 |
+| 追蹤類型 | tracker（如「任務」「臭蟲」） | issue 的種類。不同追蹤類型可走的狀態轉換不同。 |
+| 討論 | notes（journal 上的文字） | 對 issue 的一則回覆。**送出後收不回**，只能再貼一則更正。 |
+| 變更紀錄 | journal | issue 的一筆變更：一則討論與同一次送出的欄位變更（狀態、指派…）同屬一筆。 |
+| 工時 | time entry | 某人在某天、某張 issue 上登記的時數，附一個**活動**與一段備註。 |
+| 活動 | time entry activity（如「系統開發」「會議」） | 工時的種類。LawPJ 沒有預設活動，每筆工時都要指定。 |
+| 甘特分配 | gantt allocation（resource） | 某張 issue 在某一天**排定**的時數（計畫值，不是實際登的工時）。 |
+| 手動調整分配 | custom allocation（`custom: true`） | 使用者親手固定的甘特分配；沒固定的那些由系統依起訖日與預估自動攤。用語取自 LawPJ 甘特面板圖例。 |
+| 需求單正本 | requirement documents（受理檔／SRS／SA） | 需求單的原始規格文件，掛在專案的文件模組，**不在 issue 上**。issue 的描述空白是常態，正本才是需求主體。 |
+| 附件 | attachment | 掛在 issue（或文件）上的檔案，例如截圖。 |
+| 活動紀錄 | activity（`/activity.json`） | 某人在 LawPJ 上**寫入過**的事件流（建 issue、改欄位、討論、上傳附件、登工時）。**不含瀏覽**——只看不改的 issue 不會出現。 |

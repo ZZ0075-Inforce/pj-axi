@@ -1,0 +1,175 @@
+// project resolve｜docs、attachment get、hours、upload
+
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import {
+  downloadAttachment,
+  findProjects,
+  getAttachment,
+  getIssue,
+  isRequirementCode,
+  listProjectDocuments,
+  parseIssueId,
+  planUpload,
+  projectHoursByIssue,
+  projectHoursReport,
+  resolveProject,
+  uploadToIssue,
+} from "../../core/index.ts";
+import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
+import { compact, print, UsageError } from "../output.ts";
+
+export const projectResolve: Command = {
+  name: "project resolve",
+  summary: "需求單號（ITX###-###）→ project_id 與專案名；可一次多個",
+  usage: "pj-axi project resolve <需求單號...>",
+  options: {},
+  notes: ["需求單＝專案＝pj，是同一個東西；issue 是它底下的子任務。", "查無＝代號錯、無權限或已封存；對到多個會全部列出，不猜。"],
+  async run(ctx, _v, pos) {
+    if (pos.length === 0) throw new UsageError("缺少需求單號", [this.usage]);
+    const c = ctx();
+    const rows: Record<string, unknown>[] = [];
+    for (const code of pos) {
+      if (!isRequirementCode(code)) {
+        rows.push({ code, id: "", name: "", result: "格式不對（要 ITX###-###）" });
+        continue;
+      }
+      const found = await findProjects(c.client, code);
+      if (found.length === 0) rows.push({ code: code.toUpperCase(), id: "", name: "", result: "查無／無權限" });
+      for (const p of found) rows.push({ code: p.code, id: p.id, name: p.name, result: found.length > 1 ? "多筆相符" : "ok" });
+    }
+    const first = rows.find((r) => r.result === "ok");
+    print({ projects: rows }, first ? [`pj-axi issue list --project ${String(first.code)}`, `pj-axi project docs ${String(first.code)}`] : []);
+  },
+};
+
+export const projectDocs: Command = {
+  name: "project docs",
+  summary: "列需求單正本（受理檔／SRS／SA…，掛在專案文件模組）",
+  usage: "pj-axi project docs <需求單號|project_id> [--before <日期>]",
+  options: { before: { type: "string" } },
+  notes: [
+    "feed 一次最多 15 筆；文件更多時用 --before 把截止日往前推再撈一批。",
+    "同檔名只留最新版本。下載：pj-axi attachment get <attachmentId> --out <資料夾>。",
+  ],
+  async run(ctx, v, pos) {
+    const c = ctx();
+    const arg = needPositional(pos, 0, "需求單號或 project_id", this.usage);
+    const projectId = /^\d+$/.test(arg) ? Number(arg) : (await resolveProject(c.client, arg)).id;
+    const { documents, feedEntries } = await listProjectDocuments(c.client, projectId, { before: dateArg(v.before, "before") });
+    const out: Record<string, unknown> = {
+      projectId,
+      feedEntries,
+      documents: documents.map((d) => ({ attachmentId: d.attachmentId, filename: d.filename, updated: d.updated })),
+    };
+    if (documents.length === 0) out.message = "這個專案的文件 feed 裡沒有附件";
+    const help: string[] = [];
+    if (documents.length) help.push(`pj-axi attachment get ${documents[0]!.attachmentId} --out <資料夾>`);
+    if (feedEntries >= 15 && documents.length) {
+      help.push(`可能還有更舊的：pj-axi project docs ${projectId} --before ${documents[documents.length - 1]!.updated.slice(0, 10)}`);
+    }
+    print(out, help);
+  },
+};
+
+export const attachmentGet: Command = {
+  name: "attachment get",
+  summary: "看附件資訊；加 --out 下載到資料夾（保留原檔名）",
+  usage: "pj-axi attachment get <attachment_id> [--out <資料夾>]",
+  options: { out: { type: "string" } },
+  notes: ["圖片／PDF 下載後直接用 Read 工具看，不要猜內容。"],
+  async run(ctx, v, pos) {
+    const c = ctx();
+    const id = intArg(needPositional(pos, 0, "attachment_id", this.usage), "attachment_id")!;
+    const a = await getAttachment(c.client, id);
+    const out: Record<string, unknown> = {
+      attachment: compact({ id: a.id, filename: a.filename, size: a.filesize, type: a.contentType, created: a.createdOn, author: a.author?.name }),
+    };
+    const dir = str(v.out);
+    if (dir) {
+      const bytes = await downloadAttachment(c.client, a);
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, a.filename.replace(/[\\/:*?"<>|]/g, "_"));
+      writeFileSync(path, bytes);
+      out.saved = { path, bytes: bytes.length };
+    }
+    print(out, dir ? [] : [`pj-axi attachment get ${id} --out <資料夾>`]);
+  },
+};
+
+export const hours: Command = {
+  name: "hours",
+  summary: "我在這些需求單花了多少工時（專案層級、含已關閉 issue）",
+  usage: "pj-axi hours <需求單號...|-> [--from <日期>] [--to <日期>] [--detail]",
+  options: { from: { type: "string" }, to: { type: "string" }, detail: { type: "boolean" } },
+  notes: [
+    "給 - 從 stdin 讀清單（每行取第一個 token，可直接貼「代號 標題」整行）。",
+    "產出分桶：有工時／完全沒工時／無權限或查無／多筆相符。不要把它當成列 issue。",
+    "--detail 只接一個需求單，列逐 issue 分解（使用者明確要明細才用）。",
+  ],
+  async run(ctx, v, pos) {
+    let codes = pos;
+    if (codes.length === 1 && codes[0] === "-") {
+      codes = readFileSync(0, "utf8")
+        .split(/\r?\n/)
+        .map((l) => l.trim().split(/\s+/)[0] ?? "")
+        .filter(Boolean);
+    }
+    if (codes.length === 0) throw new UsageError("至少給一個需求單號", [this.usage]);
+    const c = ctx();
+    const me = await c.me();
+    const range = { from: dateArg(v.from, "from"), to: dateArg(v.to, "to") };
+    const rangeText = range.from || range.to ? `${range.from ?? ""}~${range.to ?? ""}` : "全部累計";
+    if (bool(v.detail)) {
+      if (codes.length !== 1) throw new UsageError("--detail 只接一個需求單號");
+      const p = await resolveProject(c.client, codes[0]!);
+      const d = await projectHoursByIssue(c.client, me.id, p.id, range);
+      const out: Record<string, unknown> = { pj: p.code, name: p.name, range: rangeText, total: d.total, issues: d.issues };
+      if (d.issues.length === 0) out.message = "你在這個需求單沒有登過工時";
+      print(out);
+      return;
+    }
+    const r = await projectHoursReport(c.client, me.id, codes, range);
+    print({
+      range: rangeText,
+      haveHours: r.haveHours.map((x) => ({ pj: x.code, name: x.name, hours: x.hours })),
+      noHours: r.noHours.map((x) => ({ pj: x.code, name: x.name })),
+      noAccess: r.noAccess,
+      ambiguous: r.ambiguous.map((a) => ({ pj: a.code, candidates: a.candidates.map((p) => `${p.id} ${p.name}`).join("；") })),
+    });
+  },
+};
+
+export const upload: Command = {
+  name: "upload",
+  summary: "把檔案上傳成 issue 附件，可附一則討論（預設只預覽，--apply 才寫入）",
+  usage: "pj-axi upload <issue> <檔案> [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply]",
+  options: { notes: { type: "string" }, "notes-file": { type: "string" }, name: { type: "string" }, ...APPLY_OPTION },
+  notes: ["有討論時，圖片會自動以 !檔名! 嵌在討論末尾；沒討論就只掛附件。", "附件與討論都會通知關係人，討論收不回。"],
+  async run(ctx, v, pos) {
+    const id = parseIssueId(needPositional(pos, 0, "issue 編號", this.usage));
+    const file = needPositional(pos, 1, "檔案路徑", this.usage);
+    const notesFile = str(v["notes-file"]);
+    const notes = notesFile ? readFileSync(notesFile, "utf8") : str(v.notes);
+    const bytes = new Uint8Array(readFileSync(file));
+    const c = ctx();
+    const issue = await getIssue(c.client, id);
+    const plan = planUpload(str(v.name) ?? basename(file), notes);
+    if (!bool(v.apply)) {
+      print(
+        {
+          mode: "preview",
+          issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`,
+          file: { filename: plan.filename, contentType: plan.contentType, bytes: bytes.length },
+          notes: plan.notes ?? "（不附討論，只掛附件）",
+        },
+        ["確認無誤後同一指令加 --apply 才會上傳"],
+      );
+      return;
+    }
+    const r = await uploadToIssue(c.client, id, bytes, plan);
+    print({ mode: "applied", issue: issue.url, uploaded: r.filename, notes: r.notes ?? "（無）" }, [
+      `讀回確認：pj-axi issue get ${id} --attachments --journals`,
+    ]);
+  },
+};

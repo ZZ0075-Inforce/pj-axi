@@ -1,0 +1,226 @@
+// LawPJ HTTP 客戶端：注入 fetch、統一認證與 set_filter、把錯誤收斂成 LawpjError。
+//
+// 刻意不依賴 DOM 或 node 的型別：SlimeKit（WebView，注入 plugin-http 的 fetch）與
+// CLI（node 的全域 fetch）共用這一份。
+
+export type FetchInit = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+};
+
+export type FetchResponse = {
+  ok: boolean;
+  status: number;
+  text(): Promise<string>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+};
+
+export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse>;
+
+export const DEFAULT_BASE_URL = "https://lawpj.lawbroker.com.tw";
+
+export type LawpjErrorCode =
+  | "no_api_key"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "validation"
+  | "ambiguous"
+  | "invalid_input"
+  | "http_error"
+  | "network";
+
+export class LawpjError extends Error {
+  readonly code: LawpjErrorCode;
+  readonly status: number | undefined;
+  readonly hint: string | undefined;
+  readonly details: unknown;
+
+  constructor(
+    code: LawpjErrorCode,
+    message: string,
+    opts: { status?: number; hint?: string; details?: unknown } = {},
+  ) {
+    super(message);
+    this.name = "LawpjError";
+    this.code = code;
+    this.status = opts.status;
+    this.hint = opts.hint;
+    this.details = opts.details;
+  }
+}
+
+export const API_KEY_HINT =
+  '設定環境變數 LAWPJ_API_KEY（個人 Redmine API Key，40 字元；在 LawPJ「我的帳戶」頁右側取得）。' +
+  'Windows 永久：setx LAWPJ_API_KEY "金鑰"，設完要重開終端機／app。';
+
+export type QueryValue = string | number | boolean | undefined | null | readonly (string | number)[];
+export type Query = Record<string, QueryValue>;
+
+export type Client = {
+  readonly baseUrl: string;
+  /** GET JSON。預設帶 `set_filter=1`（Easy Redmine 不帶會亂套過濾、靜默漏資料）。 */
+  get<T>(path: string, query?: Query, opts?: { setFilter?: boolean }): Promise<T>;
+  /** GET 純文字（atom feed 等）。 */
+  getText(path: string, query?: Query): Promise<string>;
+  /** 下載二進位；可給絕對網址（附件的 content_url）或路徑。 */
+  getBytes(pathOrUrl: string): Promise<Uint8Array>;
+  /** POST／PUT／DELETE JSON。成功但沒有 body 時回 undefined。 */
+  send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T | undefined>;
+  /** POST 原始位元組（`/uploads.json`）。 */
+  postBytes<T>(path: string, bytes: Uint8Array, query?: Query): Promise<T>;
+};
+
+/** 組 query string。陣列值：鍵以 `[]` 結尾就重複鍵，否則逗號串接（Redmine 的 `issue_id=1,2`）。 */
+export function buildQuery(query: Query | undefined): string {
+  if (!query) return "";
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined || v === null) continue;
+    if (Array.isArray(v)) {
+      if (k.endsWith("[]")) {
+        for (const item of v) parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(item))}`);
+      } else if (v.length > 0) {
+        parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v.join(","))}`);
+      }
+      continue;
+    }
+    parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  }
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+/** 從 Redmine 的錯誤回應抽出可讀訊息（`{"errors":[...]}` 優先，其次原文前 200 字）。 */
+export function extractErrorMessage(status: number, body: string): string {
+  const trimmed = body.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const data = JSON.parse(trimmed) as { errors?: unknown };
+      if (Array.isArray(data.errors) && data.errors.length > 0) {
+        return data.errors.map(String).join("；");
+      }
+    } catch {
+      // 不是合法 JSON，落到下面
+    }
+  }
+  if (trimmed.startsWith("<")) return `HTTP ${status}（回應是 HTML 頁面）`;
+  return trimmed ? `HTTP ${status} ${trimmed.slice(0, 200)}` : `HTTP ${status}`;
+}
+
+function errorFor(method: string, path: string, status: number, body: string): LawpjError {
+  const msg = `${method} ${path} 失敗：${extractErrorMessage(status, body)}`;
+  if (status === 401) {
+    return new LawpjError("unauthorized", msg, { status, hint: `API key 無效或過期。${API_KEY_HINT}` });
+  }
+  if (status === 403) {
+    return new LawpjError("forbidden", msg, { status, hint: "你的帳號沒有這個操作的權限（或該資源不允許此動作）。" });
+  }
+  if (status === 404) return new LawpjError("not_found", msg, { status });
+  if (status === 422) {
+    return new LawpjError("validation", msg, {
+      status,
+      hint: "LawPJ 拒絕了這筆資料（欄位不合法、workflow 不允許此狀態轉換、或指派對象不是專案成員）。",
+    });
+  }
+  return new LawpjError("http_error", msg, { status });
+}
+
+export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?: string }): Client {
+  const apiKey = opts.apiKey.trim();
+  if (!apiKey) throw new LawpjError("no_api_key", "未設定 LawPJ API key", { hint: API_KEY_HINT });
+  const baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const doFetch = opts.fetch;
+
+  const urlOf = (pathOrUrl: string) => (/^https?:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}${pathOrUrl}`);
+
+  async function call(method: string, path: string, init: FetchInit): Promise<FetchResponse> {
+    let res: FetchResponse;
+    try {
+      res = await doFetch(urlOf(path), {
+        ...init,
+        method,
+        headers: { "X-Redmine-API-Key": apiKey, ...(init.headers ?? {}) },
+      });
+    } catch (e) {
+      throw new LawpjError("network", `${method} ${path} 連線失敗：${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!res.ok) throw errorFor(method, path, res.status, await res.text().catch(() => ""));
+    return res;
+  }
+
+  async function parseJson<T>(method: string, path: string, res: FetchResponse): Promise<T | undefined> {
+    const text = (await res.text()).trim();
+    if (!text) return undefined;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new LawpjError("http_error", `${method} ${path} 回應不是 JSON：${text.slice(0, 120)}`, {
+        status: res.status,
+      });
+    }
+  }
+
+  return {
+    baseUrl,
+    async get<T>(path: string, query?: Query, o?: { setFilter?: boolean }): Promise<T> {
+      const q: Query = o?.setFilter === false ? { ...query } : { ...query, set_filter: 1 };
+      const full = `${path}${buildQuery(q)}`;
+      const res = await call("GET", full, { headers: { Accept: "application/json" } });
+      const data = await parseJson<T>("GET", path, res);
+      if (data === undefined) throw new LawpjError("http_error", `GET ${path} 回應是空的`);
+      return data;
+    },
+    async getText(path: string, query?: Query): Promise<string> {
+      const res = await call("GET", `${path}${buildQuery(query)}`, {});
+      return res.text();
+    },
+    async getBytes(pathOrUrl: string): Promise<Uint8Array> {
+      const res = await call("GET", pathOrUrl, {});
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    async send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T | undefined> {
+      const init: FetchInit = { headers: { Accept: "application/json" } };
+      if (body !== undefined) {
+        init.headers = { ...init.headers, "Content-Type": "application/json" };
+        init.body = JSON.stringify(body);
+      }
+      const res = await call(method, path, init);
+      return parseJson<T>(method, path, res);
+    },
+    async postBytes<T>(path: string, bytes: Uint8Array, query?: Query): Promise<T> {
+      const full = `${path}${buildQuery(query)}`;
+      const res = await call("POST", full, {
+        headers: { Accept: "application/json", "Content-Type": "application/octet-stream" },
+        body: bytes,
+      });
+      const data = await parseJson<T>("POST", path, res);
+      if (data === undefined) throw new LawpjError("http_error", `POST ${path} 回應是空的`);
+      return data;
+    },
+  };
+}
+
+/** 分頁抓完：Redmine 列表回 `{<key>: [...], total_count, offset, limit}`。 */
+export async function fetchAllPages<T>(
+  client: Client,
+  path: string,
+  key: string,
+  query: Query = {},
+  opts: { pageSize?: number; max?: number } = {},
+): Promise<{ items: T[]; totalCount: number }> {
+  const pageSize = opts.pageSize ?? 100;
+  const max = opts.max ?? Number.POSITIVE_INFINITY;
+  const items: T[] = [];
+  let offset = 0;
+  let totalCount = 0;
+  for (;;) {
+    const page = await client.get<Record<string, unknown>>(path, { ...query, limit: pageSize, offset });
+    const rows = (page[key] as T[] | undefined) ?? [];
+    totalCount = Number(page.total_count ?? rows.length);
+    items.push(...rows);
+    offset += rows.length;
+    if (rows.length === 0 || offset >= totalCount || items.length >= max) break;
+  }
+  return { items: items.slice(0, max), totalCount };
+}

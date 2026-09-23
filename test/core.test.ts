@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyCreatePlan,
+  buildUploadNotes,
+  createClient,
+  findProjects,
+  getIssue,
+  isDate,
+  type LawpjError,
+  parseActivityEvents,
+  parseDocumentsFeed,
+  parseIssueId,
+  resolveProject,
+  safeFilename,
+  toLocal,
+  validateCreatePlan,
+  validateTimeEntry,
+  validateUpdatePlan,
+  workdays,
+} from "../src/core/index.ts";
+import { fakeFetch } from "./fake-fetch.ts";
+
+describe("issues", () => {
+  it("journals 依 created_on 排成正序（原始 API 不是）", async () => {
+    const { fetch } = fakeFetch({
+      "GET /issues/9.json": {
+        body: {
+          issue: {
+            id: 9,
+            subject: "s",
+            journals: [
+              { id: 2, created_on: "2026-09-20T00:00:00Z", notes: "新" },
+              { id: 1, created_on: "2026-07-01T00:00:00Z", notes: "舊" },
+            ],
+          },
+        },
+      },
+    });
+    const i = await getIssue(createClient({ apiKey: "x", fetch }), 9, ["journals"]);
+    expect(i.journals!.map((j) => j.notes)).toEqual(["舊", "新"]);
+  });
+
+  it("parseIssueId 吃編號、#編號、網址", () => {
+    expect(parseIssueId("214808")).toBe(214808);
+    expect(parseIssueId("#214808")).toBe(214808);
+    expect(parseIssueId("https://lawpj.lawbroker.com.tw/issues/214808?tab=history")).toBe(214808);
+    expect(() => parseIssueId("abc")).toThrow();
+  });
+});
+
+describe("projects", () => {
+  const project = { id: 13136, type: "project", title: "專案: ITG026-040 R6 Inforce Gen AI", url: "u3" };
+  const searchBody = {
+    results: [
+      { id: 210703, type: "issue", title: "#210703: 任務: ITG026-040 相關", url: "u1" },
+      { id: 16172, type: "document", title: "文件: ITG026-040", url: "u2" },
+      project,
+    ],
+  };
+
+  it("只留 type=project、去掉「專案: 」前綴", async () => {
+    const { fetch } = fakeFetch({ "GET /search.json": { body: searchBody } });
+    const found = await findProjects(createClient({ apiKey: "x", fetch }), "itg026-040");
+    expect(found).toEqual([{ id: 13136, code: "ITG026-040", name: "ITG026-040 R6 Inforce Gen AI", url: "u3" }]);
+  });
+
+  it("多筆相符拋 ambiguous 並附候選，不猜", async () => {
+    const { fetch } = fakeFetch({
+      "GET /search.json": {
+        body: { results: [project, { id: 1, type: "project", title: "專案: ITG026-040 副本", url: "x" }] },
+      },
+    });
+    const err = (await resolveProject(createClient({ apiKey: "x", fetch }), "ITG026-040").catch((e: unknown) => e)) as LawpjError;
+    expect(err.code).toBe("ambiguous");
+    expect(err.details).toHaveLength(2);
+  });
+
+  it("文件 feed：同檔名只留最新版本、檔名解碼", () => {
+    const entry = (id: number, name: string, updated: string) =>
+      `<entry><title>${name}</title><link rel="alternate" href="https://h/attachments/${id}/${encodeURIComponent(name)}"/>` +
+      `<updated>${updated}</updated><author><name>A</name></author></entry>`;
+    const atom =
+      "<feed>" +
+      entry(1, "SRS v1.docx", "2026-07-01T00:00:00Z") +
+      entry(2, "SRS v1.docx", "2026-07-05T00:00:00Z") +
+      entry(3, "受理檔.pdf", "2026-06-01T00:00:00Z") +
+      "</feed>";
+    expect(parseDocumentsFeed(atom).map((d) => [d.attachmentId, d.filename])).toEqual([
+      [2, "SRS v1.docx"],
+      [3, "受理檔.pdf"],
+    ]);
+  });
+});
+
+describe("tree（建立 issue）", () => {
+  it("驗證：requirement 模式要 tracker_id、壞日期進 warnings", () => {
+    expect(() => validateCreatePlan({ mode: "requirement", key: "ITG025-139", tree: [{ subject: "a" }] })).toThrow(/tracker_id/);
+    const p = validateCreatePlan({
+      mode: "requirement",
+      key: "itg025-139",
+      tracker_id: 5,
+      tree: [{ subject: "a", start_date: "2026/07/01", children: [{ subject: "b" }] }],
+    });
+    expect(p.key).toBe("ITG025-139");
+    expect(p.nodeCount).toBe(2);
+    expect(p.warnings[0]).toContain("start_date");
+  });
+
+  it("起始日晚於結束日直接擋", () => {
+    expect(() =>
+      validateCreatePlan({ mode: "issue", key: 1, tree: [{ subject: "a", start_date: "2026-07-05", due_date: "2026-07-01" }] }),
+    ).toThrow(/起始日晚於結束日/);
+  });
+
+  it("深度優先建立、串 parent_issue_id、預設指派本人；父失敗子標 skipped", async () => {
+    let next = 100;
+    const { fetch, calls } = fakeFetch({
+      "POST /issues.json": (call) => {
+        const body = JSON.parse(String(call.init.body)) as { issue: { subject: string } };
+        if (body.issue.subject === "壞") return { status: 422, body: { errors: ["不行"] } };
+        return { status: 201, body: { issue: { id: next++ } } };
+      },
+    });
+    const plan = validateCreatePlan({
+      mode: "issue",
+      key: 50,
+      tree: [
+        { subject: "父", children: [{ subject: "子" }] },
+        { subject: "壞", children: [{ subject: "孫" }] },
+      ],
+    });
+    const target = { projectId: 7, projectName: "P", trackerId: 5, trackerName: "任務", parentIssueId: 50, defaultAssigneeId: 651 };
+    const { results, summary } = await applyCreatePlan(createClient({ apiKey: "x", fetch }), plan, target);
+    const sent = calls.map((c) => (JSON.parse(String(c.init.body)) as { issue: Record<string, unknown> }).issue);
+    expect(sent[0]).toMatchObject({ subject: "父", parent_issue_id: 50, assigned_to_id: 651, project_id: 7, tracker_id: 5 });
+    expect(sent[1]).toMatchObject({ subject: "子", parent_issue_id: 100 });
+    expect(results[1]!.children![0]).toMatchObject({ subject: "孫", skipped: true, ok: false });
+    expect(summary).toEqual({ ok: 2, fail: 2, total: 4 });
+  });
+});
+
+describe("update", () => {
+  it("至少要一個可改欄位、白名單外進 warnings", () => {
+    expect(() => validateUpdatePlan({ targets: [{ key: 1 }] })).toThrow(/沒有任何可更新/);
+    const { targets, warnings } = validateUpdatePlan({ targets: [{ key: "#210461", notes: " 已修正 ", status_id: 6, foo: 1 }] });
+    expect(targets[0]).toEqual({ key: 210461, fields: { notes: "已修正", status_id: 6 } });
+    expect(warnings[0]).toContain("foo");
+  });
+});
+
+describe("time", () => {
+  it("activity_id 與備註必填", () => {
+    expect(() => validateTimeEntry({ issue_id: 1, hours: 1, comments: "x", spent_on: "2026-09-23" })).toThrow(/activity_id/);
+    expect(() => validateTimeEntry({ issue_id: 1, hours: 1, activity_id: 9, spent_on: "2026-09-23" })).toThrow(/comments/);
+    expect(validateTimeEntry({ issue_id: 1, hours: "1.25", activity_id: 9, comments: "a", spent_on: "2026-09-23" }).hours).toBe(1.25);
+  });
+});
+
+describe("uploads", () => {
+  it("有討論才嵌圖；沒討論不送空討論", () => {
+    expect(buildUploadNotes("看這裡", "a.png", "image/png")).toBe("看這裡\n\n!a.png!");
+    expect(buildUploadNotes("  ", "a.png", "image/png")).toBeUndefined();
+    expect(buildUploadNotes("附檔", "a.pdf", "application/pdf")).toBe("附檔");
+  });
+
+  it("檔名去空白與非法字元（行內嵌圖語法不吃空白）", () => {
+    expect(safeFilename("my shot:1.png")).toBe("my_shot_1.png");
+  });
+});
+
+describe("activity／dates", () => {
+  it("UTC → 台灣時間，並從標題解析 issue 編號", () => {
+    const [e] = parseActivityEvents([
+      { id: 1, type: "time-entry", title: "1.00 小時 (#210326: 任務: x)", datetime: "2026-09-22T17:27:52Z" },
+    ]);
+    expect(e).toMatchObject({ issueId: 210326, localDate: "2026-09-23", localTime: "01:27" });
+    expect(toLocal("2026-09-22T15:59:00Z").date).toBe("2026-09-22");
+  });
+
+  it("isDate 擋不存在的日期、workdays 跳週末", () => {
+    expect(isDate("2026-02-30")).toBe(false);
+    expect(workdays("2026-09-25", 3)).toEqual(["2026-09-25", "2026-09-28", "2026-09-29"]);
+  });
+});
