@@ -18,7 +18,7 @@ import {
   uploadToIssue,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
-import { compact, print, UsageError } from "../output.ts";
+import { compact, print, truncate, UsageError } from "../output.ts";
 
 export const projectResolve: Command = {
   name: "project resolve",
@@ -170,34 +170,52 @@ export const hours: Command = {
 
 export const upload: Command = {
   name: "upload",
-  summary: "把檔案上傳成 issue 附件，可附一則討論（預設只預覽，--apply 才寫入）",
-  usage: "pj-axi upload <issue> <檔案> [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply]",
-  options: { notes: { type: "string" }, "notes-file": { type: "string" }, name: { type: "string" }, ...APPLY_OPTION },
-  notes: ["有討論時，圖片會自動以 !檔名! 嵌在討論末尾；沒討論就只掛附件。", "附件與討論都會通知關係人，討論收不回。"],
+  summary: "把檔案上傳成 issue 附件，可附一則討論或附加到概述最下方（預設只預覽，--apply 才寫入）",
+  usage: "pj-axi upload <issue> <檔案> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply]",
+  options: {
+    to: { type: "string" },
+    notes: { type: "string" },
+    "notes-file": { type: "string" },
+    name: { type: "string" },
+    ...APPLY_OPTION,
+  },
+  notes: [
+    "--to notes（預設）：有文字時另開一則討論、圖片以 !檔名! 嵌在末尾；沒文字就只掛附件。討論收不回。",
+    "--to description：在概述最下方附加「h4. ▼ 截圖補充 日期 login」補充段（文字選填＋嵌圖），不動原有內容、不送討論；寫完會讀回確認原文保留。",
+    "附件會通知關係人。",
+  ],
   async run(ctx, v, pos) {
     const id = parseIssueId(needPositional(pos, 0, "issue 編號", this.usage));
     const file = needPositional(pos, 1, "檔案路徑", this.usage);
     const notesFile = str(v["notes-file"]);
     const notes = notesFile ? readFileSync(notesFile, "utf8") : str(v.notes);
     const bytes = new Uint8Array(readFileSync(file));
+    const to = str(v.to) ?? "notes";
+    if (to !== "notes" && to !== "description") throw new UsageError(`--to 要是 notes 或 description：${to}`, [this.usage]);
     const c = ctx();
     const issue = await getIssue(c.client, id);
-    const plan = planUpload(str(v.name) ?? basename(file), notes);
+    const name = str(v.name) ?? basename(file);
+    const plan =
+      to === "description"
+        ? planUpload(name, notes, { target: "description", login: (await c.me()).login })
+        : planUpload(name, notes);
+    const fileInfo = { filename: plan.filename, contentType: plan.contentType, bytes: bytes.length };
     if (!bool(v.apply)) {
-      print(
-        {
-          mode: "preview",
-          issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`,
-          file: { filename: plan.filename, contentType: plan.contentType, bytes: bytes.length },
-          notes: plan.notes ?? "（不附討論，只掛附件）",
-        },
-        ["確認無誤後同一指令加 --apply 才會上傳"],
-      );
+      const body: Record<string, unknown> = { mode: "preview", target: plan.target, issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`, file: fileInfo };
+      if (plan.target === "description") {
+        body.descriptionBlock = plan.descriptionBlock;
+        body.originalDescription = issue.description ? truncate(issue.description, 200, false) : "（空白）";
+        body.effect = "補充段接在原概述最下方（中間空一行），原文不動；不送討論";
+      } else {
+        body.notes = plan.notes ?? "（不附討論，只掛附件）";
+      }
+      print(body, ["確認無誤後同一指令加 --apply 才會上傳"]);
       return;
     }
     const r = await uploadToIssue(c.client, id, bytes, plan);
-    print({ mode: "applied", issue: issue.url, uploaded: r.filename, notes: r.notes ?? "（無）" }, [
-      `讀回確認：pj-axi issue get ${id} --attachments --journals`,
-    ]);
+    const done: Record<string, unknown> = { mode: "applied", target: r.target, issue: issue.url, uploaded: r.filename };
+    if (r.target === "description") done.description = "已附加並讀回確認原文保留";
+    else done.notes = r.notes ?? "（無）";
+    print(done, [`讀回確認：pj-axi issue get ${id} --full --attachments`]);
   },
 };

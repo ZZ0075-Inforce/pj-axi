@@ -45,6 +45,7 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | `gantt set`（PUT `/easy_gantt_resources/bulk_update_or_create.json`） | 見下 |
 | `issue create --apply` | 在 #214808 底下建出子任務 #214859 一次成功；子任務起訖與父相同時，父 issue 的起訖／預估／概述讀回都沒變。測完改「已撤銷」 |
 | `issue update` 改概述（`description`） | 整段取代；一筆只有 `details`（attr description，含新舊值）、無 notes 的 journal。**送 LF 存成 CRLF**，讀回比對要先正規化換行 |
+| `upload --to description`（上傳 → 讀最新概述 → PUT `uploads`＋`description`、不帶 notes → 讀回） | 一筆 journal：附件＋概述變更、無 notes。原概述完整保留；網頁上 `h4. ▼ …` 標題、`▼` 與全形字、`!檔名!` 嵌圖都正常渲染（文字與圖在同一段、以換行分隔） |
 | `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
 
 甘特寫入的兩個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`）：

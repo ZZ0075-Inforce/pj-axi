@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   applyCreatePlan,
+  appendToDescription,
   applyUpdates,
+  buildDescriptionBlock,
   previewUpdates,
   buildUploadNotes,
   createClient,
@@ -15,9 +17,11 @@ import {
   parseActivityEvents,
   parseDocumentsFeed,
   parseIssueId,
+  planUpload,
   resolveProject,
   safeFilename,
   toLocal,
+  uploadToIssue,
   validateCreatePlan,
   validateTimeEntry,
   validateUpdatePlan,
@@ -309,6 +313,69 @@ describe("uploads", () => {
 
   it("檔名去空白與非法字元（行內嵌圖語法不吃空白）", () => {
     expect(safeFilename("my shot:1.png")).toBe("my_shot_1.png");
+  });
+
+  describe("附加到概述", () => {
+    const block = buildDescriptionBlock({ date: "2026-09-23", login: "ZZ0075", text: "錯誤畫面\n第二行", filename: "a.png" });
+
+    it("補充段：h4 標題、空行、文字（換成 CRLF）、嵌圖；沒文字就省略文字行；非圖片用 attachment:", () => {
+      expect(block).toBe("h4. ▼ 截圖補充 2026-09-23 ZZ0075\r\n\r\n錯誤畫面\r\n第二行\r\n!a.png!");
+      expect(buildDescriptionBlock({ date: "2026-09-23", login: "u", text: "  ", filename: "a.png" })).toBe(
+        "h4. ▼ 截圖補充 2026-09-23 u\r\n\r\n!a.png!",
+      );
+      expect(buildDescriptionBlock({ date: "d", login: "u", filename: "a.pdf" })).toMatch(/attachment:a\.pdf$/);
+    });
+
+    it("接在原文下方空一行；去原文尾端空白；空概述不留前導空行", () => {
+      expect(appendToDescription("12345\r\n\r\n舊內容\r\n  \r\n", "B")).toBe("12345\r\n\r\n舊內容\r\n\r\nB");
+      expect(appendToDescription("", "B")).toBe("B");
+      expect(appendToDescription(" \r\n", "B")).toBe("B");
+    });
+
+    it("planUpload：預設 notes 模式不變；description 模式不送 notes、要 login", () => {
+      expect(planUpload("a.png", "看這裡")).toEqual({ filename: "a.png", contentType: "image/png", target: "notes", notes: "看這裡\n\n!a.png!" });
+      const p = planUpload("a.png", "看這裡", { target: "description", login: "ZZ0075", date: "2026-09-23" });
+      expect(p.target).toBe("description");
+      expect(p.notes).toBeUndefined();
+      expect(p.descriptionBlock).toContain("看這裡\r\n!a.png!");
+      expect(() => planUpload("a.png", "x", { target: "description" })).toThrow(/login/);
+    });
+
+    const issueBody = (description: string) => ({
+      body: { issue: { id: 5, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" }, description } },
+    });
+    const original = "12345\r\n\r\n（原文）";
+
+    it("流程：讀最新→PUT 只帶 uploads＋description（無 notes）→讀回一致", async () => {
+      let stored = original;
+      const { fetch, calls } = fakeFetch({
+        "POST /uploads.json": { status: 201, body: { upload: { token: "t1" } } },
+        "GET /issues/5.json": () => issueBody(stored),
+        "PUT /issues/5.json": (call) => {
+          stored = (JSON.parse(String(call.init.body)) as { issue: { description: string } }).issue.description;
+          return { status: 204 };
+        },
+      });
+      const plan = planUpload("a.png", undefined, { target: "description", login: "u", date: "2026-09-23" });
+      await uploadToIssue(createClient({ apiKey: "k", fetch }), 5, new Uint8Array([1]), plan);
+      const put = JSON.parse(String(calls.find((c) => c.method === "PUT")!.init.body)) as { issue: Record<string, unknown> };
+      expect(Object.keys(put.issue).sort()).toEqual(["description", "uploads"]);
+      expect(String(put.issue.description).startsWith(original + "\r\n\r\nh4. ▼ 截圖補充")).toBe(true);
+      expect(calls.filter((c) => c.method === "GET").length).toBe(2);
+    });
+
+    it("讀回與預期不符 → 丟 http_error 並附原文／預期／實際", async () => {
+      let n = 0;
+      const { fetch } = fakeFetch({
+        "POST /uploads.json": { status: 201, body: { upload: { token: "t1" } } },
+        "GET /issues/5.json": () => issueBody(n++ === 0 ? original : "被別人改掉了"),
+        "PUT /issues/5.json": { status: 204 },
+      });
+      const plan = planUpload("a.png", undefined, { target: "description", login: "u", date: "2026-09-23" });
+      const err = (await uploadToIssue(createClient({ apiKey: "k", fetch }), 5, new Uint8Array([1]), plan).catch((e: unknown) => e)) as LawpjError;
+      expect(err.code).toBe("http_error");
+      expect(err.details).toMatchObject({ original, actual: "被別人改掉了" });
+    });
   });
 });
 
