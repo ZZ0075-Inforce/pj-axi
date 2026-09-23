@@ -29,6 +29,9 @@ pnpm test        # vitest
 pnpm typecheck   # core（無 node/DOM）＋ cli 兩份 tsconfig
 ```
 
+**改 core 的 export 名稱或型別形狀前**，先查 SlimeKit 實際用了哪些（它以 `@inforce/pj-axi` 引入）：
+`grep -rn "@inforce/pj-axi" ../SlimeKit/src`。新增 export 不受影響。
+
 只能用可剝除的 TS 語法（`erasableSyntaxOnly`：不用 enum、namespace、參數屬性），相對 import 一律帶 `.ts`。
 TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc 當成自家原始碼檢查。
 
