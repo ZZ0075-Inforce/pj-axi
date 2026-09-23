@@ -1,4 +1,4 @@
-// 查表：追蹤類型、狀態、工時活動、專案成員。
+// 查表：追蹤類型、狀態、優先級、工時活動、專案成員。
 
 import { type Client, fetchAllPages, LawpjError } from "./client.ts";
 import type { Named } from "./issues.ts";
@@ -7,10 +7,25 @@ export type Tracker = { id: number; name: string };
 export type Status = { id: number; name: string; isClosed: boolean };
 export type Activity = { id: number; name: string; isDefault: boolean; active: boolean };
 export type Member = { userId: number; name: string };
+export type Priority = { id: number; name: string; isDefault: boolean };
 
 export async function listTrackers(client: Client): Promise<Tracker[]> {
   const data = await client.get<{ trackers?: Tracker[] }>("/trackers.json", undefined, { setFilter: false });
   return (data.trackers ?? []).map((t) => ({ id: t.id, name: t.name }));
+}
+
+/**
+ * 優先級清單（標準 Redmine enumerations）。LawPJ 的優先級是處理時限：8hr／16hr 應處理、高-五日內、
+ * 正常-七日內（預設）、低-空檔處理，另有一個「里程碑」。Easy 的 `easy_autocompletes/issue_priorities.json`
+ * 回同一份但沒有預設標記，不用它。
+ */
+export async function listPriorities(client: Client): Promise<Priority[]> {
+  const data = await client.get<{ issue_priorities?: { id: number; name: string; is_default?: boolean }[] }>(
+    "/enumerations/issue_priorities.json",
+    undefined,
+    { setFilter: false },
+  );
+  return (data.issue_priorities ?? []).map((p) => ({ id: p.id, name: p.name, isDefault: Boolean(p.is_default) }));
 }
 
 /** 全域狀態清單。**不等於**某張 issue 現在能轉去的狀態——那由 workflow（角色 × 追蹤類型）決定；要問某張 issue 用 `listAllowedStatuses`。 */

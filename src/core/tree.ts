@@ -6,7 +6,7 @@ import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl } from "./issues.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
-import { listTrackers } from "./ref.ts";
+import { listPriorities, listTrackers } from "./ref.ts";
 
 export type IssueFields = {
   subject: string;
@@ -15,6 +15,8 @@ export type IssueFields = {
   due_date?: string;
   description?: string;
   assigned_to_id?: number;
+  /** 優先級；不給就用 LawPJ 預設（正常-七日內處理）。 */
+  priority_id?: number;
 };
 
 export type ValidNode = { fields: IssueFields; children: ValidNode[] };
@@ -53,6 +55,11 @@ function validateNode(node: unknown, warnings: string[]): ValidNode {
     const a = Number(n.assigned_to_id);
     if (Number.isInteger(a) && a > 0) fields.assigned_to_id = a;
     else warnings.push(`「${subject}」的 assigned_to_id 不是整數，已略過`);
+  }
+  if (n.priority_id !== undefined && n.priority_id !== null && n.priority_id !== "") {
+    const pr = Number(n.priority_id);
+    if (Number.isInteger(pr) && pr > 0) fields.priority_id = pr;
+    else warnings.push(`「${subject}」的 priority_id 不是整數，已略過：${String(n.priority_id)}`);
   }
   const children = Array.isArray(n.children) ? n.children.map((c) => validateNode(c, warnings)) : [];
   return { fields, children };
@@ -105,7 +112,35 @@ export type CreateTarget = {
   parentSubject?: string;
   /** 沒指定指派時預設本人（部分追蹤類型必填指派，不帶會 422）。 */
   defaultAssigneeId: number;
+  /** tree 裡用到的優先級 id → 名稱（給預覽顯示）；沒用到就不查、不帶。 */
+  priorityNames?: Record<number, string>;
 };
+
+const usedPriorities = (tree: ValidNode[], out = new Set<number>()): Set<number> => {
+  for (const n of tree) {
+    if (n.fields.priority_id !== undefined) out.add(n.fields.priority_id);
+    usedPriorities(n.children, out);
+  }
+  return out;
+};
+
+/** 檢查 tree 用到的優先級都存在，回 id → 名稱。 */
+async function resolvePriorityNames(client: Client, tree: ValidNode[]): Promise<Record<number, string> | undefined> {
+  const used = usedPriorities(tree);
+  if (used.size === 0) return undefined;
+  const all = await listPriorities(client);
+  const out: Record<number, string> = {};
+  for (const id of used) {
+    const p = all.find((x) => x.id === id);
+    if (!p) {
+      throw new LawpjError("invalid_input", `priority_id ${id} 不存在`, {
+        hint: `可用：${all.map((x) => `${x.name}(${x.id})`).join("、")}；pj-axi ref priorities`,
+      });
+    }
+    out[id] = p.name;
+  }
+  return out;
+}
 
 /** 解析目標（查專案／父 issue／追蹤類型），不建立任何東西。 */
 export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan): Promise<CreateTarget> {
@@ -119,7 +154,8 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
   if (plan.mode === "requirement") {
     const p = await resolveProject(client, String(plan.key));
     const trackerId = plan.trackerId!;
-    return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id };
+    const priorityNames = await resolvePriorityNames(client, plan.tree);
+    return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id, ...(priorityNames ? { priorityNames } : {}) };
   }
   const parent = await getIssue(client, Number(plan.key));
   // 沒指定就沿用父 issue 的追蹤類型——但父是里程碑時，子任務會變成「里程碑」，不是使用者要的
@@ -129,6 +165,7 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     });
   }
   const trackerId = plan.trackerId ?? parent.tracker.id;
+  const priorityNames = await resolvePriorityNames(client, plan.tree);
   return {
     projectId: parent.project.id,
     projectName: parent.project.name,
@@ -137,6 +174,7 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     parentIssueId: parent.id,
     parentSubject: parent.subject,
     defaultAssigneeId: me.id,
+    ...(priorityNames ? { priorityNames } : {}),
   };
 }
 

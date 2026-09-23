@@ -11,6 +11,7 @@ import {
   getIssue,
   isMilestoneTracker,
   listMilestones,
+  listPriorities,
   resolveCreateTarget,
   isDate,
   type LawpjError,
@@ -336,6 +337,86 @@ describe("update", () => {
     const client = createClient({ apiKey: "k", fetch });
     const { results } = await applyUpdates(client, [{ key: 7, fields: { status_id: 3, estimated_hours: 4 } }]);
     expect(results[0]).toEqual({ key: 7, ok: true, changed: ["estimated_hours", "status_id"] });
+  });
+});
+
+describe("優先級", () => {
+  const priorities = {
+    body: {
+      issue_priorities: [
+        { id: 5, name: "8hr應處理", is_default: false },
+        { id: 2, name: "正常-七日內處理", is_default: true },
+      ],
+    },
+  };
+  const issue7 = {
+    body: {
+      issue: { id: 7, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" }, priority: { id: 2, name: "正常-七日內處理" } },
+    },
+  };
+
+  it("listPriorities 讀標準 enumerations、帶 isDefault", async () => {
+    const { fetch, calls } = fakeFetch({ "GET /enumerations/issue_priorities.json": priorities });
+    const ps = await listPriorities(createClient({ apiKey: "k", fetch }));
+    expect(ps).toEqual([
+      { id: 5, name: "8hr應處理", isDefault: false },
+      { id: 2, name: "正常-七日內處理", isDefault: true },
+    ]);
+    expect(calls[0]!.query.has("set_filter")).toBe(false);
+  });
+
+  it("update：驗證 priority_id、預覽顯示前後名稱、不存在的 id 擋下", async () => {
+    expect(validateUpdatePlan({ targets: [{ key: 7, priority_id: "5" }] }).targets[0]!.fields).toEqual({ priority_id: 5 });
+    expect(validateUpdatePlan({ targets: [{ key: 7, notes: "n", priority_id: "高" }] }).warnings[0]).toContain("priority_id");
+    const { fetch } = fakeFetch({
+      "GET /issue_statuses.json": { body: { issue_statuses: [] } },
+      "GET /enumerations/issue_priorities.json": priorities,
+      "GET /issues/7.json": issue7,
+    });
+    const client = createClient({ apiKey: "k", fetch });
+    const [p] = await previewUpdates(client, [{ key: 7, fields: { priority_id: 5 } }]);
+    expect(p!.before.priority).toBe("正常-七日內處理");
+    expect(p!.after.priority).toBe("8hr應處理");
+    await expect(previewUpdates(client, [{ key: 7, fields: { priority_id: 99 } }])).rejects.toThrow(/priority_id 99 不存在/);
+  });
+
+  it("update：讀回優先級沒變 → notApplied: priority_id", async () => {
+    const { fetch } = fakeFetch({ "PUT /issues/7.json": { status: 204 }, "GET /issues/7.json": issue7 });
+    const { results } = await applyUpdates(createClient({ apiKey: "k", fetch }), [{ key: 7, fields: { priority_id: 5 } }]);
+    expect(results[0]).toMatchObject({ ok: false, notApplied: ["priority_id"] });
+  });
+
+  it("create：節點可帶 priority_id；resolve 擋不存在的 id、帶回名稱；apply 照送", async () => {
+    const plan = (priority_id: unknown) =>
+      validateCreatePlan({ mode: "issue", key: 7, tree: [{ subject: "a", priority_id, children: [{ subject: "b" }] }] });
+    expect(plan(5).tree[0]!.fields.priority_id).toBe(5);
+    expect(plan("x").warnings[0]).toContain("priority_id");
+    const { fetch, calls } = fakeFetch({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
+      "GET /enumerations/issue_priorities.json": priorities,
+      "GET /issues/7.json": issue7,
+      "POST /issues.json": { status: 201, body: { issue: { id: 100 } } },
+    });
+    const client = createClient({ apiKey: "k", fetch });
+    await expect(resolveCreateTarget(client, plan(99))).rejects.toThrow(/priority_id 99 不存在/);
+    const target = await resolveCreateTarget(client, plan(5));
+    expect(target.priorityNames).toEqual({ 5: "8hr應處理" });
+    await applyCreatePlan(client, plan(5), target);
+    const sent = calls.filter((c) => c.method === "POST").map((c) => (JSON.parse(String(c.init.body)) as { issue: Record<string, unknown> }).issue);
+    expect(sent[0]!.priority_id).toBe(5);
+    expect(sent[1]!.priority_id).toBeUndefined();
+  });
+
+  it("create：沒用到優先級就不查表", async () => {
+    const { fetch, calls } = fakeFetch({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
+      "GET /issues/7.json": issue7,
+    });
+    const target = await resolveCreateTarget(createClient({ apiKey: "k", fetch }), validateCreatePlan({ mode: "issue", key: 7, tree: [{ subject: "a" }] }));
+    expect(target.priorityNames).toBeUndefined();
+    expect(calls.some((c) => c.path.includes("priorities"))).toBe(false);
   });
 });
 

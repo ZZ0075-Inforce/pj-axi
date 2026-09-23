@@ -21,4 +21,5 @@
 | 概述 | description | issue 的說明內文（LawPJ 介面標籤叫「概述」）。整段取代會蓋掉原文；要補內容（截圖、AI 補寫）一律用**概述補充段**附加在最下方。 |
 | 概述補充段 | description append block | 以統一小標題 `h4. ▼ YYYY-MM-DD <login>` 開頭、接在概述最下方的一段（內文選填，截圖時再加嵌圖）。只附加、不動原文。 |
 | 存檔查詢 | saved query（`easy_queries`，`query_id`） | 使用者在 LawPJ 存下來的 issue 篩選條件，有公開與個人兩種。用它列 issue 時，條件完全照存檔的走，另外加的篩選不生效。 |
+| 優先級 | priority（`priority_id`） | issue 的處理時限：8hr 應處理、16hr 應處理、高-五日內處理、正常-七日內處理（預設）、低-空檔處理，另有一個名為「里程碑」的優先級（和追蹤類型「里程碑」不是同一個東西）。 |
 | 里程碑 | milestone（追蹤類型「里程碑 」的 issue） | 需求單的階段節點（如「里程碑03：程式開發完成」）。在 LawPJ 是**頂層 issue**，不是 Redmine 的版本（version）；工項掛在它底下當子任務。「建在某個里程碑底下」＝以該里程碑 issue 為父。 |

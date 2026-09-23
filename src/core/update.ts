@@ -12,11 +12,12 @@ import { type Client, LawpjError } from "./client.ts";
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
-import { listAllowedStatuses, listAssignable, listMembers, listStatuses } from "./ref.ts";
+import { listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
   "notes",
   "status_id",
+  "priority_id",
   "assigned_to_id",
   "done_ratio",
   "start_date",
@@ -29,6 +30,8 @@ export const UPDATE_FIELDS = [
 export type UpdateFields = {
   notes?: string;
   status_id?: number;
+  /** 優先級（處理時限）；用 `listPriorities` 查。 */
+  priority_id?: number;
   assigned_to_id?: number;
   done_ratio?: number;
   start_date?: string;
@@ -56,7 +59,7 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; war
     const fields: UpdateFields = {};
     const notes = String(t.notes ?? "").trim();
     if (notes) fields.notes = notes;
-    for (const k of ["status_id", "assigned_to_id", "done_ratio"] as const) {
+    for (const k of ["status_id", "priority_id", "assigned_to_id", "done_ratio"] as const) {
       if (t[k] === undefined || t[k] === null) continue;
       const v = Number(t[k]);
       if (Number.isInteger(v)) fields[k] = v;
@@ -108,6 +111,7 @@ export type UpdatePreview = {
   trackerName: string;
   before: {
     status: string;
+    priority?: string;
     assignedTo?: string;
     startDate?: string;
     dueDate?: string;
@@ -116,6 +120,7 @@ export type UpdatePreview = {
   };
   after: {
     status?: string;
+    priority?: string;
     assignedTo?: string;
     startDate?: string;
     dueDate?: string;
@@ -145,6 +150,7 @@ const appendBlock = (login: string, text: string) => buildAppendBlock({ date: to
 export async function previewUpdates(client: Client, targets: ValidUpdate[]): Promise<UpdatePreview[]> {
   const statuses = await listStatuses(client);
   const login = await loginFor(client, targets);
+  const priorities = targets.some((t) => t.fields.priority_id !== undefined) ? await listPriorities(client) : [];
   const memberCache = new Map<number, Map<number, string>>();
   const out: UpdatePreview[] = [];
   for (const t of targets) {
@@ -162,6 +168,15 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
         );
       }
       after.status = s.name;
+    }
+    if (t.fields.priority_id !== undefined) {
+      const pr = priorities.find((x) => x.id === t.fields.priority_id);
+      if (!pr) {
+        throw new LawpjError("invalid_input", `priority_id ${t.fields.priority_id} 不存在`, {
+          hint: `可用：${priorities.map((x) => `${x.name}(${x.id})`).join("、")}；pj-axi ref priorities`,
+        });
+      }
+      after.priority = pr.name;
     }
     if (t.fields.assigned_to_id !== undefined) {
       const assignable = await listAssignable(client, t.key);
@@ -196,6 +211,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
       trackerName: issue.tracker.name,
       before: {
         status: issue.status.name,
+        priority: issue.priority?.name,
         assignedTo: issue.assignedTo?.name,
         startDate: issue.startDate,
         dueDate: issue.dueDate,
@@ -224,6 +240,7 @@ export function unappliedFields(fields: UpdateFields, issue: Issue): string[] {
     if (fields[k] !== undefined && !ok) out.push(k);
   };
   miss("status_id", issue.status.id === fields.status_id);
+  miss("priority_id", issue.priority?.id === fields.priority_id);
   miss("assigned_to_id", issue.assignedTo?.id === fields.assigned_to_id);
   miss("done_ratio", issue.doneRatio === fields.done_ratio);
   miss("start_date", issue.startDate === fields.start_date);
@@ -285,7 +302,7 @@ export async function applyUpdates(
           changed,
           notApplied,
           error:
-            `伺服器回成功，但讀回 ${notApplied.join(", ")} 不如預期（status_id 多半是 workflow 不允許此轉換；` +
+            `伺服器回成功，但讀回 ${notApplied.join(", ")} 不如預期（status_id／priority_id 多半是 workflow 不允許此轉換或欄位唯讀；` +
             `description_append 多半是有人同時在改概述）` +
             (t.fields.notes ? "；notes 已寫入，重送時別再帶" : ""),
         });

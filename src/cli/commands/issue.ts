@@ -199,7 +199,7 @@ export const issueSearch: Command = {
   },
 };
 
-function treeRows(nodes: ValidNode[], depth = 0, out: Record<string, unknown>[] = []) {
+function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}, depth = 0, out: Record<string, unknown>[] = []) {
   for (const n of nodes) {
     out.push(
       compact({
@@ -209,10 +209,11 @@ function treeRows(nodes: ValidNode[], depth = 0, out: Record<string, unknown>[] 
         start: n.fields.start_date,
         due: n.fields.due_date,
         assignee: n.fields.assigned_to_id,
+        priority: n.fields.priority_id !== undefined ? `${priorityNames[n.fields.priority_id] ?? ""} (${n.fields.priority_id})` : undefined,
         description: n.fields.description ? truncate(n.fields.description, 60, false) : undefined,
       }),
     );
-    treeRows(n.children, depth + 1, out);
+    treeRows(n.children, priorityNames, depth + 1, out);
   }
   return out;
 }
@@ -235,6 +236,7 @@ export const issueCreate: Command = {
     "建在里程碑底下：mode issue、key 用里程碑 id（pj-axi project milestones <需求單號> 查），並指定 tracker_id（不指定會沿用父 issue 的，里程碑底下會擋）。",
     'issue 模式：{"mode":"issue","key":214808,"tree":[…]}——tree 頂層成為該 issue 的子任務，追蹤類型沿用父 issue。',
     "沒指定 assigned_to_id 時預設指派本人（部分追蹤類型必填指派）。",
+    "節點可帶 priority_id（優先級，pj-axi ref priorities 查）；不給就用 LawPJ 預設，子節點不會繼承父節點的。",
   ],
   async run(ctx, v) {
     const planPath = str(v.plan);
@@ -249,7 +251,7 @@ export const issueCreate: Command = {
     });
     if (!bool(v.apply)) {
       print(
-        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree: treeRows(plan.tree), warnings: plan.warnings },
+        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree: treeRows(plan.tree, target.priorityNames), warnings: plan.warnings },
         ["確認無誤後同一指令加 --apply 才會建立（建了刪不掉）"],
       );
       return;
@@ -263,17 +265,17 @@ export const issueCreate: Command = {
 
 export const issueUpdate: Command = {
   name: "issue update",
-  summary: "依 plan 更新 issue：討論、狀態、指派、日期、預估、概述（預設只預覽，--apply 才寫入）",
+  summary: "依 plan 更新 issue：討論、狀態、優先級、指派、日期、預估、概述（預設只預覽，--apply 才寫入）",
   usage: "pj-axi issue update --plan <plan.json|-> [--apply]",
   options: { plan: { type: "string" }, ...APPLY_OPTION },
   notes: [
     'plan：{"targets":[{"key":210459,"notes":"原因：…\\n處理：…"},{"key":210461,"notes":"已修正，麻煩重測","status_id":6,"assigned_to_id":123}]}',
-    "可改欄位：notes, status_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
+    "可改欄位：notes, status_id, priority_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
     "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
     "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。兩者不能同時給。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
     "討論送出後收不回；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
-    "名稱換 id：pj-axi ref statuses --issue <id>（這張能轉的狀態）／pj-axi ref members --issue <id>。不允許的狀態在預覽就會被擋。",
+    "名稱換 id：pj-axi ref statuses --issue <id>（這張能轉的狀態）／pj-axi ref priorities／pj-axi ref members --issue <id>。不允許的狀態在預覽就會被擋。",
   ],
   async run(ctx, v) {
     const planPath = str(v.plan);
@@ -287,6 +289,7 @@ export const issueUpdate: Command = {
         subject: p.subject,
         tracker: p.trackerName,
         status: p.after.status ? `${p.before.status} → ${p.after.status}` : p.before.status,
+        priority: p.after.priority ? `${p.before.priority ?? "（無）"} → ${p.after.priority}` : undefined,
         assignee: p.after.assignedTo ? `${p.before.assignedTo ?? "（無）"} → ${p.after.assignedTo}` : undefined,
         start: p.after.startDate ? `${p.before.startDate ?? "（無）"} → ${p.after.startDate}` : undefined,
         due: p.after.dueDate ? `${p.before.dueDate ?? "（無）"} → ${p.after.dueDate}` : undefined,

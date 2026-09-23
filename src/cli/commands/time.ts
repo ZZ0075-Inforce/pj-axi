@@ -14,6 +14,7 @@ import {
   listAssignable,
   listIssues,
   listMembers,
+  listPriorities,
   listStatuses,
   listTimeActivities,
   listTimeEntries,
@@ -270,12 +271,13 @@ export const ganttSet: Command = {
 
 export const ref: Command = {
   name: "ref",
-  summary: "查表：trackers｜statuses｜activities｜members（--issue 或 --project）",
-  usage: "pj-axi ref <trackers|statuses|activities|members> [--issue <id>] [--project <project_id>]",
+  summary: "查表：trackers｜statuses｜priorities｜activities｜members（--issue 或 --project）",
+  usage: "pj-axi ref <trackers|statuses|priorities|activities|members> [--issue <id>] [--project <project_id>]",
   options: { issue: { type: "string" }, project: { type: "string" } },
   notes: [
     "statuses 不帶 --issue 是全域清單；帶 --issue <id> 列這張 issue 現在（以你的身分）能轉去的狀態。",
     "members --issue <id> 列這張 issue 真正可指派的人（含群組），比 --project 的專案成員精確；--project 列全部成員。",
+    "priorities 是處理時限（8hr／16hr 應處理、高-五日內…），isDefault 是建立時不指定的預設值；issue create／update 用 priority_id 設定。",
   ],
   async run(ctx, v, pos) {
     const what = needPositional(pos, 0, "要查的表", this.usage);
@@ -296,6 +298,7 @@ export const ref: Command = {
       if (allowed.length === 0) out.message = "這張 issue 目前不能轉任何狀態（已關閉的 issue 常見）";
       return print(out);
     }
+    if (what === "priorities") return print({ priorities: await listPriorities(c.client) });
     if (what === "activities") {
       const acts = await listTimeActivities(c.client);
       return print({ activities: acts.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name })) });

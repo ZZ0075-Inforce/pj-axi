@@ -133,4 +133,27 @@ describe("cli", () => {
     expect(code).toBe(0);
     expect(cap.get()).toContain("10,已撤銷,true");
   });
+
+  it("issue create／update 預覽顯示優先級名稱", async () => {
+    const issue = { id: 50, subject: "父", project: { id: 7, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" }, priority: { id: 2, name: "正常-七日內處理" } };
+    const { factory } = ctxWith({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
+      "GET /issue_statuses.json": { body: { issue_statuses: [] } },
+      "GET /enumerations/issue_priorities.json": { body: { issue_priorities: [{ id: 5, name: "8hr應處理" }, { id: 2, name: "正常-七日內處理", is_default: true }] } },
+      "GET /issues/50.json": { body: { issue } },
+    });
+    const dir = mkdtempSync(join(tmpdir(), "pj-axi-"));
+    const createPlan = join(dir, "create.json");
+    writeFileSync(createPlan, JSON.stringify({ mode: "issue", key: 50, tree: [{ subject: "子", priority_id: 5 }] }));
+    const updatePlan = join(dir, "update.json");
+    writeFileSync(updatePlan, JSON.stringify({ targets: [{ key: 50, priority_id: 5 }] }));
+    const cap = capture();
+    const c1 = await main(["issue", "create", "--plan", createPlan], factory);
+    const c2 = await main(["issue", "update", "--plan", updatePlan], factory);
+    cap.restore();
+    expect([c1, c2]).toEqual([0, 0]);
+    expect(cap.get()).toContain("8hr應處理 (5)");
+    expect(cap.get()).toContain("正常-七日內處理 → 8hr應處理");
+  });
 });
