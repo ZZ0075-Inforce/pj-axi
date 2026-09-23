@@ -1,6 +1,7 @@
 // 查表：追蹤類型、狀態、工時活動、專案成員。
 
 import { type Client, fetchAllPages, LawpjError } from "./client.ts";
+import type { Named } from "./issues.ts";
 
 export type Tracker = { id: number; name: string };
 export type Status = { id: number; name: string; isClosed: boolean };
@@ -12,7 +13,7 @@ export async function listTrackers(client: Client): Promise<Tracker[]> {
   return (data.trackers ?? []).map((t) => ({ id: t.id, name: t.name }));
 }
 
-/** 全域狀態清單。**不等於**某張 issue 現在能轉去的狀態——那由 workflow（角色 × 追蹤類型）決定，送出仍可能 422。 */
+/** 全域狀態清單。**不等於**某張 issue 現在能轉去的狀態——那由 workflow（角色 × 追蹤類型）決定；要問某張 issue 用 `listAllowedStatuses`。 */
 export async function listStatuses(client: Client): Promise<Status[]> {
   const data = await client.get<{ issue_statuses?: { id: number; name: string; is_closed?: boolean }[] }>(
     "/issue_statuses.json",
@@ -20,6 +21,63 @@ export async function listStatuses(client: Client): Promise<Status[]> {
     { setFilter: false },
   );
   return (data.issue_statuses ?? []).map((s) => ({ id: s.id, name: s.name, isClosed: Boolean(s.is_closed) }));
+}
+
+/**
+ * 這張 issue 以**目前使用者**身分現在能轉去的狀態（含目前狀態）。
+ *
+ * Easy 專屬：issue 頁「狀態」欄就地編輯的下拉選單來源（`data-source`），API key 可讀。標準 Redmine 4.0
+ * 的 `include=allowed_statuses` 在這台不支援。實測與 workflow 一致：「任務」新建立時回 1/2/3/8/10、
+ * 沒有 5（已結束）——送 5 會被靜默忽略的那個。已關閉的 issue 回空陣列。
+ *
+ * 端點不在時（改版、權限）回 `undefined`，呼叫端就當「不知道」、別擋。
+ */
+export async function listAllowedStatuses(client: Client, issueId: number): Promise<Named[] | undefined> {
+  try {
+    const data = await client.get<unknown>("/easy_autocompletes/allowed_issue_statuses.json", { issue_id: issueId }, { setFilter: false });
+    if (!Array.isArray(data)) return undefined;
+    return (data as { text?: unknown; value?: unknown }[])
+      .filter((x) => Number.isInteger(Number(x.value)))
+      .map((x) => ({ id: Number(x.value), name: String(x.text ?? "") }));
+  } catch (e) {
+    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden", "http_error"].includes(e.code)) return undefined;
+    throw e;
+  }
+}
+
+export type Assignable = { users: Named[]; groups: Named[] };
+
+/**
+ * 這張 issue 可指派的對象（使用者＋群組）。
+ *
+ * Easy 專屬：issue 頁「指派給」欄就地編輯的下拉選單來源，API key 可讀。比 memberships 精確——
+ * 實測範例專案成員 50 位、可指派的使用者只有 47 位（角色不可被指派的人會被 422）；另外群組也能被指派。
+ * 回應外形：`[["",""], {text:"用戶：", children:[{"651":"名字"}…]}, {text:"群組：", children:[…]}]`。
+ *
+ * 端點不在時回 `undefined`，呼叫端退回 `listMembers`。
+ */
+export async function listAssignable(client: Client, issueId: number): Promise<Assignable | undefined> {
+  let data: unknown;
+  try {
+    data = await client.get<unknown>("/easy_autocompletes/assignable_users.json", { issue_id: issueId }, { setFilter: false });
+  } catch (e) {
+    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden", "http_error"].includes(e.code)) return undefined;
+    throw e;
+  }
+  if (!Array.isArray(data)) return undefined;
+  const out: Assignable = { users: [], groups: [] };
+  for (const g of data as unknown[]) {
+    if (!g || typeof g !== "object" || Array.isArray(g)) continue;
+    const { text, children } = g as { text?: unknown; children?: unknown };
+    if (!Array.isArray(children)) continue;
+    const bucket = /群組|group/i.test(String(text ?? "")) ? out.groups : out.users;
+    for (const c of children as unknown[]) {
+      for (const [id, name] of Object.entries((c ?? {}) as Record<string, unknown>)) {
+        if (/^\d+$/.test(id)) bucket.push({ id: Number(id), name: String(name) });
+      }
+    }
+  }
+  return out;
 }
 
 export async function listTimeActivities(client: Client): Promise<Activity[]> {

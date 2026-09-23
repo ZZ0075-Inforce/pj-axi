@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyCreatePlan,
   applyUpdates,
+  previewUpdates,
   buildUploadNotes,
   createClient,
   findProjects,
@@ -179,6 +180,57 @@ describe("update", () => {
     expect(results[0]).toMatchObject({ ok: false, changed: ["description", "notes"], notApplied: ["status_id"] });
     expect(results[0]!.error).toContain("notes 已寫入");
     expect(summary).toEqual({ ok: 0, fail: 1, total: 1 });
+  });
+
+  describe("預覽時查允許狀態", () => {
+    const base = {
+      "GET /issue_statuses.json": { body: { issue_statuses: [{ id: 1, name: "新建立" }, { id: 3, name: "已解決" }, { id: 5, name: "已結束", is_closed: true }] } },
+      "GET /issues/7.json": {
+        body: { issue: { id: 7, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" } } },
+      },
+    };
+    const allowed = { body: [{ text: "新建立", value: 1 }, { text: "已解決", value: 3 }] };
+
+    it("不在允許清單 → 擋下並列出可轉的狀態", async () => {
+      const { fetch, calls } = fakeFetch({ ...base, "GET /easy_autocompletes/allowed_issue_statuses.json": allowed });
+      const err = (await previewUpdates(createClient({ apiKey: "k", fetch }), [{ key: 7, fields: { status_id: 5 } }]).catch(
+        (e: unknown) => e,
+      )) as LawpjError;
+      expect(err.message).toContain("workflow 不允許");
+      expect(err.hint).toContain("已解決(3)");
+      expect(calls.find((c) => c.path.includes("allowed"))?.query.get("issue_id")).toBe("7");
+    });
+
+    it("在允許清單 → 放行", async () => {
+      const { fetch } = fakeFetch({ ...base, "GET /easy_autocompletes/allowed_issue_statuses.json": allowed });
+      const [p] = await previewUpdates(createClient({ apiKey: "k", fetch }), [{ key: 7, fields: { status_id: 3 } }]);
+      expect(p!.after.status).toBe("已解決");
+    });
+
+    it("端點不在（404）或回空陣列 → 不擋，交給讀回比對", async () => {
+      const { fetch } = fakeFetch(base);
+      const [p] = await previewUpdates(createClient({ apiKey: "k", fetch }), [{ key: 7, fields: { status_id: 5 } }]);
+      expect(p!.after.status).toBe("已結束");
+      const { fetch: f2 } = fakeFetch({ ...base, "GET /easy_autocompletes/allowed_issue_statuses.json": { body: [] } });
+      await expect(previewUpdates(createClient({ apiKey: "k", fetch: f2 }), [{ key: 7, fields: { status_id: 5 } }])).resolves.toHaveLength(1);
+    });
+  });
+
+  it("指派檢查用 assignable_users（含群組）；成員但不可指派 → 擋下", async () => {
+    const { fetch } = fakeFetch({
+      "GET /issues/7.json": {
+        body: { issue: { id: 7, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" } } },
+      },
+      "GET /issue_statuses.json": { body: { issue_statuses: [] } },
+      "GET /easy_autocompletes/assignable_users.json": {
+        body: [["", ""], { text: "用戶：", children: [{ "651": "甲" }] }, { text: "群組：", children: [{ "80": "系統推展部" }] }],
+      },
+      "GET /projects/1/memberships.json": { body: { memberships: [{ user: { id: 999, name: "不可指派的成員" } }], total_count: 1 } },
+    });
+    const client = createClient({ apiKey: "k", fetch });
+    const [p] = await previewUpdates(client, [{ key: 7, fields: { assigned_to_id: 80 } }]);
+    expect(p!.after.assignedTo).toBe("系統推展部（群組）");
+    await expect(previewUpdates(client, [{ key: 7, fields: { assigned_to_id: 999 } }])).rejects.toThrow(/不能被指派/);
   });
 
   it("讀回全部生效 → ok: true", async () => {

@@ -121,4 +121,16 @@ describe("cli", () => {
     expect(cap.get()).toContain("--status");
     expect(calls).toHaveLength(0);
   });
+
+  it("ref statuses --issue 列這張 issue 允許的狀態並標 isClosed", async () => {
+    const { factory } = ctxWith({
+      "GET /easy_autocompletes/allowed_issue_statuses.json": { body: [{ text: "新建立", value: 1 }, { text: "已撤銷", value: 10 }] },
+      "GET /issue_statuses.json": { body: { issue_statuses: [{ id: 1, name: "新建立" }, { id: 10, name: "已撤銷", is_closed: true }] } },
+    });
+    const cap = capture();
+    const code = await main(["ref", "statuses", "--issue", "214808"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(cap.get()).toContain("10,已撤銷,true");
+  });
 });

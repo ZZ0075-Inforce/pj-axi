@@ -10,6 +10,8 @@ import {
   getTimeEntry,
   LawpjError,
   listActivity,
+  listAllowedStatuses,
+  listAssignable,
   listIssues,
   listMembers,
   listStatuses,
@@ -271,12 +273,29 @@ export const ref: Command = {
   summary: "查表：trackers｜statuses｜activities｜members（--issue 或 --project）",
   usage: "pj-axi ref <trackers|statuses|activities|members> [--issue <id>] [--project <project_id>]",
   options: { issue: { type: "string" }, project: { type: "string" } },
-  notes: ["statuses 是全域清單，不等於某張 issue 現在能轉去的狀態（由 workflow 決定）。"],
+  notes: [
+    "statuses 不帶 --issue 是全域清單；帶 --issue <id> 列這張 issue 現在（以你的身分）能轉去的狀態。",
+    "members --issue <id> 列這張 issue 真正可指派的人（含群組），比 --project 的專案成員精確；--project 列全部成員。",
+  ],
   async run(ctx, v, pos) {
     const what = needPositional(pos, 0, "要查的表", this.usage);
     const c = ctx();
     if (what === "trackers") return print({ trackers: await listTrackers(c.client) });
-    if (what === "statuses") return print({ statuses: await listStatuses(c.client) });
+    if (what === "statuses") {
+      const issueArg = str(v.issue);
+      if (!issueArg) return print({ statuses: await listStatuses(c.client) });
+      const id = parseIssueId(issueArg);
+      const [allowed, all] = await Promise.all([listAllowedStatuses(c.client, id), listStatuses(c.client)]);
+      if (allowed === undefined) {
+        throw new LawpjError("http_error", "查不到這張 issue 的允許狀態（Easy 的 allowed_issue_statuses 端點不可用）", {
+          hint: "改用 pj-axi ref statuses 看全域清單；送出後以 notApplied 判斷是否生效",
+        });
+      }
+      const closed = new Set(all.filter((s) => s.isClosed).map((s) => s.id));
+      const out: Record<string, unknown> = { issue: id, allowed: allowed.map((a) => ({ ...a, isClosed: closed.has(a.id) })) };
+      if (allowed.length === 0) out.message = "這張 issue 目前不能轉任何狀態（已關閉的 issue 常見）";
+      return print(out);
+    }
     if (what === "activities") {
       const acts = await listTimeActivities(c.client);
       return print({ activities: acts.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name })) });
@@ -286,7 +305,19 @@ export const ref: Command = {
       if (projectId === undefined) {
         const issueArg = str(v.issue);
         if (!issueArg) throw new UsageError("members 要給 --issue <id> 或 --project <project_id>");
-        projectId = (await getIssue(c.client, parseIssueId(issueArg))).project.id;
+        const id = parseIssueId(issueArg);
+        const assignable = await listAssignable(c.client, id);
+        if (assignable) {
+          const out: Record<string, unknown> = {
+            issue: id,
+            source: "assignable",
+            totalCount: assignable.users.length,
+            members: assignable.users.map((u) => ({ userId: u.id, name: u.name })),
+          };
+          if (assignable.groups.length) out.groups = assignable.groups;
+          return print(out);
+        }
+        projectId = (await getIssue(c.client, id)).project.id;
       }
       const members = await listMembers(c.client, projectId);
       return print({ projectId, totalCount: members.length, members });

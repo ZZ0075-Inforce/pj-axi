@@ -8,7 +8,7 @@
 import { type Client, LawpjError } from "./client.ts";
 import { isDate } from "./dates.ts";
 import { getIssue, type Issue } from "./issues.ts";
-import { listMembers, listStatuses } from "./ref.ts";
+import { listAllowedStatuses, listAssignable, listMembers, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
   "notes",
@@ -113,7 +113,10 @@ export type UpdatePreview = {
 
 /**
  * 逐筆取現況、把 id 換成名稱給人核對（不發任何 PUT）。
- * 指派對象不是該專案成員時直接擋下——送出去會被 422，而錯誤訊息看不出原因。
+ * 指派對象不在這張 issue 的可指派清單時直接擋下——送出去會被 422，而錯誤訊息看不出原因。
+ * 可指派清單（含群組）優先用 Easy 的 assignable_users；查不到才退回專案成員。
+ * 狀態不在這張 issue 的允許清單裡也直接擋下——送出去會被**靜默忽略**（見檔頭）。
+ * 允許清單查不到或是空的（已關閉的 issue）就不擋，交給 apply 的讀回比對。
  */
 export async function previewUpdates(client: Client, targets: ValidUpdate[]): Promise<UpdatePreview[]> {
   const statuses = await listStatuses(client);
@@ -125,16 +128,31 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
     if (t.fields.status_id !== undefined) {
       const s = statuses.find((x) => x.id === t.fields.status_id);
       if (!s) throw new LawpjError("invalid_input", `status_id ${t.fields.status_id} 不存在；用 ref statuses 查`);
+      const allowed = await listAllowedStatuses(client, t.key);
+      if (allowed && allowed.length > 0 && !allowed.some((a) => a.id === t.fields.status_id)) {
+        throw new LawpjError(
+          "invalid_input",
+          `#${t.key}：workflow 不允許從「${issue.status.name}」轉到「${s.name}」（送出會被靜默忽略）`,
+          { hint: `這張現在可轉：${allowed.map((a) => `${a.name}(${a.id})`).join("、")}` },
+        );
+      }
       after.status = s.name;
     }
     if (t.fields.assigned_to_id !== undefined) {
-      const pid = issue.project.id;
-      if (!memberCache.has(pid)) {
-        memberCache.set(pid, new Map((await listMembers(client, pid)).map((m) => [m.userId, m.name])));
+      const assignable = await listAssignable(client, t.key);
+      let names: Map<number, string>;
+      if (assignable) {
+        names = new Map([...assignable.users, ...assignable.groups.map((g) => ({ id: g.id, name: `${g.name}（群組）` }))].map((a) => [a.id, a.name]));
+      } else {
+        const pid = issue.project.id;
+        if (!memberCache.has(pid)) {
+          memberCache.set(pid, new Map((await listMembers(client, pid)).map((m) => [m.userId, m.name])));
+        }
+        names = memberCache.get(pid)!;
       }
-      const name = memberCache.get(pid)!.get(t.fields.assigned_to_id);
+      const name = names.get(t.fields.assigned_to_id);
       if (!name) {
-        throw new LawpjError("invalid_input", `#${t.key}：user ${t.fields.assigned_to_id} 不是專案「${issue.project.name}」的成員，指派會被拒`, {
+        throw new LawpjError("invalid_input", `#${t.key}：${t.fields.assigned_to_id} 不能被指派到這張 issue（專案「${issue.project.name}」），送出會被拒`, {
           hint: `用 pj-axi ref members --issue ${t.key} 查可指派的人`,
         });
       }

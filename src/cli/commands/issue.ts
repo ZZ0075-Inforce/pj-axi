@@ -271,7 +271,7 @@ export const issueUpdate: Command = {
     "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
     "討論送出後收不回；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
-    "名稱換 id：pj-axi ref statuses／pj-axi ref members --issue <id>。",
+    "名稱換 id：pj-axi ref statuses --issue <id>（這張能轉的狀態）／pj-axi ref members --issue <id>。不允許的狀態在預覽就會被擋。",
   ],
   async run(ctx, v) {
     const planPath = str(v.plan);

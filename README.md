@@ -65,7 +65,7 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | `include=relations` | 沒有關聯時整個鍵不出現；`/issues/:id/relations.json` 可讀（空陣列） |
 | `include=watchers` | **不回**（鍵不出現，權限不足或未開放）；`/issues/:id/watchers.json` 404（Redmine 本來就沒有這個 GET） |
 | `include=changesets` | 有鍵（空陣列） |
-| `include=allowed_statuses` | 不支援（Redmine 5 才有）——**無法預先得知 workflow 允許哪些狀態**，只能送出後讀回 |
+| `include=allowed_statuses` | 不支援（Redmine 5 才有）；改用下方 Easy 的 `allowed_issue_statuses` |
 | issue 的 `custom_fields` | 預設就回（範例 issue 只有「實際完成日期」cf 32） |
 | `/queries.json` | 回 `easy_queries`（不是標準的 `queries`），預設一頁 25、有 `total_count`，可帶 `limit=100`；只列公開＋自己的 |
 | `/issues.json?query_id=N` | 可用。**帶了 `query_id` 其他篩選一律被忽略**（`status_id=*` 無效），`set_filter` 帶不帶都一樣 |
@@ -77,4 +77,21 @@ TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc
 | `/easy_checklists.json`、`/projects/:id/easy_checklists.json`、`/easy_to_do_lists.json`、`/easy_money.json`、`/easy_calendar/feed.json`、`/my/account.json` | 401——這些 controller 不吃 API key（只認網頁登入），不是權限問題 |
 | `/projects/:id/wiki/index.json`、`/journals.json`、`/issues/:id/journals.json`、`/easy_meetings.json`、`/easy_timesheets.json` | 404 |
 | `/my/page.json` | 500 |
+
+### Easy 專屬端點（從網頁反查，2026-09-23）
+
+找法：用瀏覽器開 LawPJ 頁面，讀 HTML 裡就地編輯欄位的 `data-source`、甘特頁的 `ysy.settings.paths`，
+再用 API key 打 GET 確認。
+
+| 端點 | 結果 |
+|---|---|
+| `GET /easy_autocompletes/allowed_issue_statuses.json?issue_id=N` | **API key 可讀**。回 `[{text, value}]`＝這張 issue 以目前使用者身分現在能轉的狀態（含目前狀態）；與 workflow 實測一致（「任務」新建立回 1/2/3/8/10，沒有會被靜默忽略的 5）。已關閉的 issue 回 `[]`。已接進 `issue update` 預覽與 `ref statuses --issue` |
+| `GET /easy_autocompletes/assignable_users.json?issue_id=N` | API key 可讀。回 `[["",""], {text:"使用者", children:[{id:名稱}]}, {text:"群組：", children:[…]}]`——**可指派對象含群組**，比 memberships 精確（範例專案成員 50、可指派使用者 47）。已接進 `issue update` 預覽與 `ref members --issue` |
+| `GET /easy_autocompletes/issue_priorities.json` | API key 可讀，`[{text, value}]` |
+| `GET /easy_time_entries.json` | API key 可讀，外形同 `/time_entries.json` |
+| `GET /easy_gantt/projects.json` | API key 可讀（`easy_gantt_data.projects`） |
+| `/easy_issue_timers`、`/easy_time_entries/report` | 401（只認網頁登入） |
+| 甘特 `ysy.settings.paths` 其他項 | `users_sums/:variant/:start/:end.json`、`allocated_issues.json` 是**以 POST 查詢**（`$.ajax type: POST`，body 帶 `user_ids`／`except_issue_ids`），`easy_gantt_reservations/*` 是資源保留的寫入。都還沒實打 |
+| 甘特設定值 | 每日容量 `hoursOnWeek` 是 **週一～五各 7.2h**、週末 0（`hoursPerDay: 8` 只是顯示用）；`holidays` 為空；`decimalAllocation: true` |
+| `/easy_resource_availabilities` | 網頁是逐小時「可用／不可用」格子，範例使用者全部是可用——看起來沒人在用 |
 
