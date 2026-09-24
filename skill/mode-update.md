@@ -1,0 +1,123 @@
+# 模式 update — 改既有 issue
+
+（名詞、`pj-axi` 用法與**確認閘**見 `SKILL.md`，本檔直接沿用、不重述。）
+
+**核心概念：journal。** Redmine 把每次變更記成一筆 **journal**——`notes`（討論）與欄位變更（狀態、指派…）**同屬一筆**。所以「回覆」和「改狀態」是同一個動作、同一次送出，不要拆成兩次。這也是為什麼 update 可回溯：舊值留在 journal 裡（`pj-axi issue get <id> --details` 看得到）。
+
+典型開場白：「回覆 #210461 說已修正」「把這幾張改成待版更」「#204178 轉給 ZZ0091」「把這段補到 #214808 的概述」「這張截圖附到 #214808」。
+
+## U1. 收目標與欄位 → plan
+
+**目標**：6 位數 issue id，一次可多筆（實務上常一次回好幾張）。
+
+**可改欄位**（白名單，其餘會被列進 `warnings` 並略過）：
+
+| 欄位 | 說明 |
+|---|---|
+| `notes` | 討論內容。**這是最常用的一個**——回覆測試人員就靠它 |
+| `status_id` | 狀態，見 U2 |
+| `priority_id` | 優先級（處理時限：8hr／16hr 應處理、高-五日內…），見 U2 |
+| `assigned_to_id` | 指派給誰，見 U2 |
+| `done_ratio` | 完成百分比（0–100） |
+| `start_date` / `due_date` | `YYYY-MM-DD` |
+| `estimated_hours` | 預估工時 |
+| `description_append` | **寫概述的預設做法**：把內文附加到概述最下方，pj-axi 自動加統一小標題 `h4. ▼ YYYY-MM-DD <login>`，原文不動；送出前才讀最新概述、寫完讀回核對 |
+| `description` | 概述**整段取代**，原文會被蓋掉。**只在使用者明確說「改寫／重寫／取代概述」時才用**；先 `pj-axi issue get <id> --full` 取回全文、在上面改好再整段送。不支援清空（空白會被擋下）。與 `description_append` 不能同時給 |
+
+**「寫進概述」預設一律用 `description_append`。** 使用者說「補到概述」「寫進概述」「概述加上…」都是附加；只有明說要改寫整段才用 `description`，拿不準就問。回覆測試人員、說明處理經過之類的對話內容仍然用 `notes`，不要寫進概述。
+
+每筆 target **至少要有一個**可改欄位，否則指令直接報錯。
+
+### 修完要交還時：先看 tracker
+
+處理完一張回報、要讓對方重測時，把 `assigned_to_id` 設成該 issue 的**開立人員**（`pj-axi issue get <id>` 的 `author`；它的 user id 用 `pj-axi ref members --issue <id>` 對名字查）。
+
+**要不要一起改狀態，看 tracker：**
+
+| tracker | 怎麼做 |
+|---|---|
+| `臭蟲` | `status_id` 改「已修正」（6）**並**轉回開立人員 |
+| `任務` | **只轉回開立人員，不動狀態** |
+
+`任務` 也有「已修正」這個狀態可選，但工項不走它——修完直接轉回就好。同一批 targets 混了兩種 tracker 時**逐筆分開處理**，別套同一組欄位：預覽輸出有 `tracker` 欄，核對時看那一欄。
+
+plan JSON 寫到 scratchpad：
+
+```json
+{
+  "targets": [
+    { "key": 210459, "notes": "原因：…\n處理：…" },
+    { "key": 210461, "notes": "已修正，麻煩重測", "status_id": 6 }
+  ]
+}
+```
+
+**中文與換行一律走檔案**，不要塞進命令列——跳脫地雷太多。
+
+**完成準則**：plan JSON 已落地，每筆 target 都有 `key` 且至少一個可改欄位。
+
+## U2. 名稱 → id
+
+使用者講的是「已修正」「轉給佳臻」，不是 id。查表換算，**不要猜**：
+
+```
+pj-axi ref statuses --issue 210461   # 這張 issue 現在（以你的身分）能轉去的狀態
+pj-axi ref priorities                # 優先級（isDefault 是預設值）
+pj-axi ref members --issue 210461
+```
+
+> **狀態要從 `ref statuses --issue <id>` 挑。** 不帶 `--issue` 的是全域清單，裡面的狀態不一定能轉——實際允許的轉換由 workflow（role × tracker × 目前狀態）決定。而且 LawPJ 對不允許的狀態常常**回成功但不改**（同一次送的 notes 照寫），所以預覽階段就會擋下不在允許清單的狀態（`error.code: invalid_input`，`hint` 列出可轉的）。被擋或送出被拒就**原樣回報並問使用者**，不要自行換一個狀態重試——那會把 issue 改成使用者沒要求的狀態。
+>
+> 允許清單查不到時預覽不擋，`--apply` 的讀回比對仍會把沒生效的欄位列進 `notApplied`（見 U4）。
+
+指派對象要從 `ref members --issue <id>` 挑：它列的是這張 issue **真正可指派**的人（比專案成員少——有些角色不能被指派），還有可指派的**群組**（`groups` 表）。不在清單裡的，預覽階段就會擋下並提示（送出去會是看不出原因的 422）。
+
+## U3. Preview → 確認
+
+```
+pj-axi issue update --plan "<plan.json>"
+```
+
+逐筆抓現況、驗證欄位，**不發任何寫入**。把輸出完整呈現給使用者：
+
+- `targets` 表：每筆 `id`、`subject`、`tracker`，以及 `before → after`（狀態、優先級、指派、日期、預估）
+- `notes` 表：完整討論內文（讓使用者看過措辭再送）
+- `descriptions` 表：有動概述時列出原文與新內容。`mode: 附加到最下方` 的 `after` 是要接上的那一段（含統一小標題）；`mode: 整段取代` 的 `after` 是整段新概述——這種要特別提醒使用者原文會被蓋掉
+- `warnings`（被略過的欄位等）
+
+依 `SKILL.md` 的**確認閘**取得使用者明確確認後才進 U4。要改措辭或欄位就回 U1。
+
+**完成準則**：預覽成功，且使用者明確說「送／確認」。
+
+## U4. 執行與回報
+
+```
+pj-axi issue update --plan "<plan.json>" --apply
+```
+
+逐筆送出、單筆失敗續跑，回 `results`（每筆 `ok`／`changed`／`notApplied`／`error`）與 `summary {ok, fail, total}`。據此回報每筆 `#id` 改了哪些欄位、失敗筆標出 `error`。
+
+**讀回驗證已內建**：`--apply` 送出後會逐筆讀回 issue、逐欄比對，所以 `changed` 是**讀回確認有生效**的欄位，不是送出清單的回聲。
+
+- `ok: true`：送出的欄位全部生效，不必再手動讀回。
+- `ok: false` 且有 `notApplied`：伺服器回成功、但這些欄位讀回沒變——`status_id` 多半是 workflow 不允許這個轉換，`priority_id` 可能是欄位對你的角色唯讀，或父 issue 的優先級由子任務推導。**原樣告訴使用者哪個欄位沒生效**，不要自己換狀態重試；要重送時 plan 裡**拿掉 `notes`**（第一次已經寫進去了，再送會重複貼）。
+- `ok: false` 只有 `error`：PUT 本身失敗（例如 422），這筆什麼都沒寫。
+
+想看討論落在哪筆 journal、確認沒誤改其他欄位時，才用 `pj-axi issue get <id> --journals --details`（討論已排成時間正序，最後一筆就是剛送的）。
+
+**完成準則**：`summary.total` 等於 plan 的 target 數，每筆都歸到成功或失敗。
+
+## 上傳附件／截圖
+
+```
+pj-axi upload <issue> <檔案> [--to notes|description] [--notes-file <文字檔>]
+```
+
+- `--to description`（**截圖的預設做法**，與「寫進概述」同一規則）：以統一小標題附加到概述最下方——標題、選填文字、`!檔名!` 嵌圖，原文不動、不送討論；寫完會讀回核對。
+- `--to notes`（CLI 預設）：有文字時另開一則討論、圖片嵌在討論末尾；沒文字就只掛附件。用在「回覆測試人員並附圖」這類對話。
+- 使用者沒說放哪時：純粹補充規格／畫面 → `description`；是回覆、說明處理經過 → `notes`。拿不準就問。
+- 一樣先不帶 `--apply` 預覽（`descriptionBlock` 或 `notes` 欄）→ 確認 → `--apply`。
+
+## 「關掉」issue 怎麼做
+
+issue 刪不掉。要收掉一張 issue 就是**改成 `isClosed: true` 的狀態**——`pj-axi ref statuses --issue <id>` 的 `isClosed` 欄看得出這張能轉的哪些是已關閉類。

@@ -1,0 +1,82 @@
+---
+name: pj-axi
+description: 操作 LawPJ（Easy Redmine）——查 issue 內容／變更歷史／附件／需求單正本並反覆確認規格、查專案層級個人工時；列今天動過的 issue 並登工時；依大綱建立含父子結構的 issue tree（含建在里程碑底下）；更新既有 issue（加討論、改狀態、換指派、附加概述、上傳截圖）。
+argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時／建立＋大綱／更新＋要改什麼）"
+disable-model-invocation: true
+---
+
+# inforce-pj-axi
+
+替使用者操作 LawPJ（公司的 Easy Redmine 4.0.3，`lawpj.lawbroker.com.tw`）。本檔放**所有模式共用**的名詞、工具總則、範圍紀律與確認閘；**第一步永遠先判斷模式**，判定後才 Read 對應的 `mode-*.md` 照做。
+
+## 先判斷模式（開頭路由）
+
+| 使用者的重點是… | 走 |
+|----------------|----|
+| 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md` |
+| 「我花了多少時間／哪些專案有我的工時」——查某(些)專案的個人耗時 | Read `mode-hours.md` |
+| 依大綱**建立**一批 issue（含父子 tree、建在某需求單或某 issue／里程碑底下） | Read `mode-create.md` |
+| **改**既有 issue——回覆／加討論、改狀態、改優先級、換指派、改日期、寫進概述、上傳截圖、關掉它 | Read `mode-update.md` |
+| **登工時**——「幫我填今天的工時」「今天我做了哪些單」 | 本檔「登工時」一節（不必載入模式檔） |
+
+- 模式絕不混用：把查耗時做成列 issue、把抓需求做成算時數、把「改這張」做成「在這張底下建子任務」，都是搞錯方向。
+- **給既有 issue 編號時，「建子任務」與「改這張」是完全不同的操作**；判斷不出來就先問，不要猜了就動手。
+  - create 的說法：「在 #xxx 底下建／開／拆…」「幫 #xxx 加子任務」「建在里程碑03 底下」。
+  - update 的說法：「回覆 #xxx」「把 #xxx 改成…」「#xxx 轉給…」「補到 #xxx 的概述」「附到 #xxx」「關掉 #xxx」。
+  - 只給編號沒給動作（「#204178」）：先問要做什麼。
+- 一句話跨模式很正常（例：「看完 #204178 的規格後在它底下建子任務」）：依序載入對應的模式檔，各自照做。
+
+## 工具：一律用 `pj-axi`，不要手刻 curl
+
+所有 LawPJ 操作都走 `pj-axi` 指令（repo `D:\lawFile\sideProject\pj-axi`，已在 PATH；Bash／PowerShell 皆可直接呼叫）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件要用原檔名下載、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
+
+- **用法以 `pj-axi <指令> --help` 為準**（含 plan JSON 格式、可改欄位）；本 skill 只寫 CLI 管不到的工作規則。`pj-axi --help` 列全部指令。
+- `pj-axi`（不帶參數）：我是誰、未結案數、今天已登工時。
+- 輸出是 TOON（像 YAML＋表格），尾端 `help[]` 是建議的下一步。
+- 錯誤也寫在 stdout 的 `error:` 區塊（`code`／`message`／`hint`），exit code 1；用法錯 exit 2。照 `hint` 處理。
+- 還沒包成指令的端點：唯讀的 `pj-axi api get <path> [--query k=v]...`（只能 GET；Git Bash 下 path 別加開頭的 `/`）。能讀什麼、哪些 403／401，記在 pj-axi 的 README。常用到的端點回 pj-axi 包成正式指令，不要長期靠 `api get`。
+- 需要 `LAWPJ_API_KEY` 環境變數（40 字元）。`error.code: no_api_key`／`unauthorized` 時照 `hint` 請使用者設定。
+- **中文與換行一律走檔案**（plan JSON、`--notes-file` 寫到 scratchpad），不要塞進命令列。
+
+## 登工時
+
+1. `pj-axi time touched [--date <日期|today>]`：當天我動過的 issue（有我的變更紀錄或我建的；只登工時不算），附當天已登時數與每張我最近一筆工時的活動／備註（`lastActivity`／`lastComments`），登工時就沿用。
+2. 時數問使用者，不要自己估；`time touched` 沒列到的單照使用者說的加。
+3. 組 `pj-axi time create --plan` 的 plan（格式見 `--help`），照**確認閘**預覽→確認→`--apply`。
+
+## 名詞定義（務必先記，這是過去最常踩的雷）
+
+- **需求單 ＝ 專案 ＝ project ＝ pj ＝ `ITX###-###` 代號**——全是同一個東西（Redmine 的一個 project）。使用者講「需求單」「單號」「pj」「專案」「ITG026-040」時，指的都是它。
+- **issue** 是某需求單底下的**子任務／工項**，id 是 **6 位純數字**（如 `204178`）。**千萬別把「需求單」當成 issue**：「有工時的需求單」＝「有工時的**專案**」，要的是專案層級答案。
+- **里程碑**是需求單的**頂層 issue**（追蹤類型「里程碑」，例：「里程碑03：程式開發完成」），**不是** Redmine 的版本；工項掛在它底下當子 issue。`pj-axi project milestones <需求單號>` 列得出來。
+- **概述**＝issue 的說明內文（`description`）。要補內容一律以**統一小標題 `h4. ▼ YYYY-MM-DD <login>`** 附加在最下方，不動原文（見 `mode-update.md`）。
+- **需求單正本**＝受理檔／SRS／SA，掛在專案的文件模組、**不在 issue 上**。issue 的概述空白是常態。
+
+需求單號 → project_id：`pj-axi project resolve ITG026-040 [ITU025-042 …]`。`多筆相符`時全部列給使用者挑，不要猜。其他指令（`issue list --project`、`project docs`、`project milestones`、`hours`）也直接吃代號。
+
+## 範圍紀律（使用者給定清單時必讀，所有模式都適用）
+
+當使用者明確給了一份**專案／issue 清單**，把它當成**硬邊界**：
+
+- 所有查詢、過濾、回報、寫入都**只限定在這份清單內**。不要為了「補充」「對照」「順便」去碰清單以外的東西，更不要把清單外的結果秀給使用者。
+- 清單內查無、無權限、或不符條件的，就**如實標註**，不要改去找清單外的東西湊結果。
+- 需要跨出清單才能回答時，**先問使用者**要不要擴大範圍。
+
+## 確認閘（所有寫入共用，不可跳過）
+
+**寫進 LawPJ 的東西都是對外的、且撤不回來**：issue 刪不掉（只能改成已關閉類狀態），討論貼錯也收不回（只能再貼一則更正），附件與更新還會通知關係人。
+
+`pj-axi` 的寫入指令（`issue create`、`issue update`、`upload`、`time create`、`gantt set`…）**預設只預覽**，加 `--apply` 才寫。流程固定是：
+
+1. 同一個指令先不帶 `--apply` 跑一次；
+2. 把預覽**完整**呈現給使用者；
+3. 取得明確確認（「建立」「送出」之類）；
+4. 同一個指令加 `--apply`，照輸出回報結果。
+
+使用者要改內容就回上一步重整 plan 再預覽。**沒有使用者明確確認，絕不加 `--apply`。** 預覽被擋（`invalid_input`，例如 workflow 不允許的狀態、不可指派的人）就原樣回報並問使用者，不要自己換一個值重試。
+
+## 疑難排解
+
+- `error.code: unauthorized`（401）：key 無效或過期。
+- `error.code: forbidden`（403）：沒有權限，照實回報，不要換別的方法硬撈。
+- 懷疑 `pj-axi` 本身有 bug：原始碼在 `D:\lawFile\sideProject\pj-axi\src\core\`，修那裡（有 vitest），不要在 skill 裡繞過它。

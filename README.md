@@ -7,6 +7,7 @@ CLI 遵循 [axi.md](https://axi.md/)：TOON 輸出、預設少欄位、明確空
 兩個消費者：
 
 - **CLI**（`src/cli/`）：Claude Code 的 `/inforce:pj-axi` skill 呼叫它（2026-09-23 前是 `pj-query`／`pj-write` 兩支，已合併）。
+  skill 本體就在本 repo 的 `skill/`（見「安裝」）。
 - **SlimeKit**（`../SlimeKit`）：以 `link:../pj-axi` 直接 import `src/core/` 的 TS 原始碼。
   所以 core **不准依賴 node 或 DOM**（`tsconfig.json` 以 `types: []` 守住）。
 
@@ -22,6 +23,12 @@ pj-axi                                             # 我是誰、未結案數、
 pj-axi --help
 ```
 
+AI 代理 skill（`/inforce:pj-axi`）：`skill/` 以 junction 掛進 skills repo 的 inforce plugin（該路徑在 skills repo 已列入 `.gitignore`），重開 session 生效。
+
+```
+New-Item -ItemType Junction -Path D:\lawFile\sideProject\skills\inforce\skills\pj-axi -Target D:\lawFile\sideProject\pj-axi\skill
+```
+
 ## 開發
 
 ```
@@ -31,6 +38,8 @@ pnpm typecheck   # core（無 node/DOM）＋ cli 兩份 tsconfig
 
 **改 core 的 export 名稱或型別形狀前**，先查 SlimeKit 實際用了哪些（它以 `@inforce/pj-axi` 引入）：
 `grep -rn "@inforce/pj-axi" ../SlimeKit/src`。新增 export 不受影響。
+
+**改 CLI 行為（新指令、旗標、工作流程）時，同一個 commit 一起改 `skill/`**。skill 只寫 CLI 管不到的工作規則，用法以 `pj-axi <指令> --help` 為準，不要抄進 skill。
 
 只能用可剝除的 TS 語法（`erasableSyntaxOnly`：不用 enum、namespace、參數屬性），相對 import 一律帶 `.ts`。
 TypeScript 版本與 SlimeKit 對齊（~5.8）——core 會被 SlimeKit 的 tsc 當成自家原始碼檢查。
