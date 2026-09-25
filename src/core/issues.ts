@@ -249,7 +249,18 @@ export async function listIssues(
   return { issues: items.map((r) => normalizeIssue(r, client.baseUrl)), totalCount };
 }
 
-export type SearchHit = { id: number; type: string; title: string; url: string; datetime?: string };
+/** 一批 issue 的標題（含已結案），每 100 張一個請求。看不到或不存在的 id 不在結果裡。 */
+export async function issueSubjects(client: Client, ids: number[]): Promise<Map<number, string>> {
+  const unique = [...new Set(ids)];
+  const out = new Map<number, string>();
+  for (let i = 0; i < unique.length; i += 100) {
+    const { issues } = await listIssues(client, { issueIds: unique.slice(i, i + 100), status: "all", limit: 100 });
+    for (const it of issues) out.set(it.id, it.subject);
+  }
+  return out;
+}
+
+export type SearchHit ={ id: number; type: string; title: string; url: string; datetime?: string };
 
 /** 全站搜尋（`/search.json`）。`scope=projects` 在這台會被忽略，呼叫端要自己依 `type` 過濾。 */
 export async function search(

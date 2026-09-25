@@ -157,6 +157,55 @@ describe("cli", () => {
     expect(cap.get()).toContain("正常-七日內處理 → 8hr應處理");
   });
 
+  it("time list 帶 issue 標題：多張一次批次查（含已結案），沒掛 issue 的留空", async () => {
+    const entry = (id: number, issueId?: number) => ({
+      id,
+      project: { id: 9, name: "P" },
+      ...(issueId ? { issue: { id: issueId } } : {}),
+      activity: { id: 9, name: "系統開發" },
+      hours: 1,
+      comments: "c",
+      spent_on: "2026-09-23",
+    });
+    const { factory, calls } = ctxWith({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /time_entries.json": { body: { time_entries: [entry(1, 214402), entry(2, 195451), entry(3, 214402), entry(4)], total_count: 4 } },
+      "GET /issues.json": {
+        body: {
+          issues: [
+            { id: 214402, subject: "交付單", project: { id: 9, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 5, name: "已關閉" } },
+            { id: 195451, subject: "工作日誌", project: { id: 9, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 2, name: "進行中" } },
+          ],
+          total_count: 2,
+        },
+      },
+    });
+    const cap = capture();
+    const code = await main(["time", "list", "--date", "2026-09-23"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(cap.get()).toContain("{id,date,issue,subject,hours,activity,comments}");
+    expect(cap.get()).toContain("214402,交付單");
+    expect(cap.get()).toContain("195451,工作日誌");
+    const q = calls.filter((c) => c.path === "/issues.json");
+    expect(q).toHaveLength(1);
+    expect(q[0]!.query.get("issue_id")).toBe("214402,195451");
+    expect(q[0]!.query.get("status_id")).toBe("*");
+  });
+
+  it("time list 沒有工時時不查 issue", async () => {
+    const { factory, calls } = ctxWith({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /time_entries.json": { body: { time_entries: [], total_count: 0 } },
+    });
+    const cap = capture();
+    const code = await main(["time", "list", "--date", "2026-09-23"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(cap.get()).toContain("這段期間沒有工時");
+    expect(calls.some((c) => c.path === "/issues.json")).toBe(false);
+  });
+
   it("time touched：沒動過任何 issue 時明確說，且只發 GET", async () => {
     const { factory, calls } = ctxWith({
       "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },

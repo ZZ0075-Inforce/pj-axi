@@ -2,7 +2,7 @@
 
 import { type Client, fetchAllPages, LawpjError } from "./client.ts";
 import { isDate, roundHours } from "./dates.ts";
-import { listIssues, type Named } from "./issues.ts";
+import { issueSubjects, type Named } from "./issues.ts";
 import { type ProjectRef, findProjects } from "./projects.ts";
 
 export type TimeEntry = {
@@ -189,11 +189,7 @@ export async function projectHoursByIssue(
   const by = new Map<number, number>();
   for (const e of entries) if (e.issueId) by.set(e.issueId, (by.get(e.issueId) ?? 0) + e.hours);
   const ids = [...by.keys()];
-  const subjects = new Map<number, string>();
-  for (let i = 0; i < ids.length; i += 100) {
-    const { issues } = await listIssues(client, { issueIds: ids.slice(i, i + 100), status: "all", limit: 100 });
-    for (const it of issues) subjects.set(it.id, it.subject);
-  }
+  const subjects = await issueSubjects(client, ids);
   const issues = ids
     .map((id) => ({ issueId: id, subject: subjects.get(id) ?? "", hours: roundHours(by.get(id) ?? 0) }))
     .sort((a, b) => b.hours - a.hours);

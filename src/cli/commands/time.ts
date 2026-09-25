@@ -28,6 +28,7 @@ import {
   validateTimeEntry,
   workdays,
   isDate,
+  issueSubjects,
   type CellEdit,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
@@ -50,11 +51,20 @@ export const timeList: Command = {
     if (!from && !to && issueId === undefined) from = to = todayLocal();
     const userId = bool(v.anyone) ? undefined : (await c.me()).id;
     const { entries, totalCount, totalHours } = await listTimeEntries(c.client, { userId, issueId, from, to });
+    const subjects = await issueSubjects(c.client, entries.flatMap((e) => (e.issueId === undefined ? [] : [e.issueId])));
     const out: Record<string, unknown> = {
       range: from || to ? `${from ?? ""}~${to ?? ""}` : "全部",
       totalCount,
       totalHours,
-      entries: entries.map((e) => ({ id: e.id, date: e.spentOn, issue: e.issueId ?? "", hours: e.hours, activity: e.activity.name, comments: e.comments })),
+      entries: entries.map((e) => ({
+        id: e.id,
+        date: e.spentOn,
+        issue: e.issueId ?? "",
+        subject: e.issueId === undefined ? "" : (subjects.get(e.issueId) ?? ""),
+        hours: e.hours,
+        activity: e.activity.name,
+        comments: e.comments,
+      })),
     };
     if (entries.length === 0) out.message = "這段期間沒有工時";
     print(out, ["登工時：pj-axi time create --plan <entries.json>"]);
