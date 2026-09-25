@@ -2,7 +2,7 @@
 
 import {
   addDays,
-  allocationWrites,
+  applyPlan,
   createTimeEntry,
   deleteTimeEntry,
   getGantt,
@@ -22,7 +22,6 @@ import {
   listTrackers,
   parseIssueId,
   planDiff,
-  setAllocations,
   todayLocal,
   touchedIssues,
   validateTimeEntry,
@@ -308,21 +307,14 @@ export const ganttSet: Command = {
       print({ mode: "preview", ...out }, ["確認後同一指令加 --apply 才會寫入"]);
       return;
     }
-    // 先改起訖再寫分配：分配超出起訖可能被系統重攤或擋下
-    const dateResults: Record<string, unknown>[] = [];
-    for (const d of diff.dates) {
-      const issue: Record<string, string> = {};
-      if (d.startAfter) issue.start_date = d.startAfter;
-      if (d.dueAfter) issue.due_date = d.dueAfter;
-      try {
-        await c.client.send("PUT", `/issues/${d.issueId}.json`, { issue });
-        dateResults.push({ issue: d.issueId, ok: true });
-      } catch (e) {
-        dateResults.push({ issue: d.issueId, ok: false, error: (e as Error).message });
-      }
-    }
-    await setAllocations(c.client, allocationWrites(issues, edits, window, me.id));
-    print({ mode: "applied", ...out, dateResults }, ["讀回確認：pj-axi gantt get"]);
+    const r = await applyPlan(c.client, { issues, edits, window, userId: me.id });
+    const applied: Record<string, unknown> = {
+      mode: "applied",
+      ...out,
+      dateResults: r.dateResults.map((d) => compact({ issue: d.issueId, ok: d.ok, error: d.error })),
+    };
+    if (r.skippedIssueIds.length) applied.skippedAllocations = `起訖沒改成，這些 issue 的分配沒寫：${r.skippedIssueIds.join(", ")}`;
+    print(applied, ["讀回確認：pj-axi gantt get"]);
   },
 };
 

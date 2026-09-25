@@ -5,6 +5,7 @@
 
 import { type Client, LawpjError } from "./client.ts";
 import { isDate } from "./dates.ts";
+import { allocationWrites, type CellEdit, type PlanDiff, planDiff } from "./planner.ts";
 
 export type Allocation = { hours: number; custom: boolean };
 
@@ -99,4 +100,53 @@ export async function setAllocations(client: Client, writes: AllocationWrite[]):
     resources: writes.map((w) => ({ issue_id: w.issueId, user_id: w.userId, hours: w.hours, date: w.date, custom: w.custom })),
     allocators: [],
   });
+}
+
+export type DateResult = { issueId: number; ok: boolean; error?: string };
+
+export type ApplyPlanResult = {
+  diff: PlanDiff;
+  /** 每張要改起訖的 issue 一筆，順序同 `diff.dates`。 */
+  dateResults: DateResult[];
+  /** 起訖改失敗、所以分配也沒寫的 issue。 */
+  skippedIssueIds: number[];
+  /** 實際送出的分配筆數（整包取代，含沒改的原值）。 */
+  allocationsWritten: number;
+};
+
+/**
+ * 把兩週排程的編輯寫回 LawPJ：`planDiff` → 逐張改起訖 → `setAllocations(allocationWrites(...))`。
+ * 先改起訖再寫分配：分配落在舊起訖之外可能被系統重攤或擋下，所以**起訖改失敗的那張不寫分配**，其他張照寫。
+ * 沒有任何變更時不打 API。`edits` 的 issue 必須都在 `issues`（通常是 `getGantt` 的結果）裡，否則丟 `invalid_input`。
+ * 分配那一個請求失敗時照常丟錯（起訖可能已改，重讀 `getGantt` 看現況）。
+ */
+export async function applyPlan(
+  client: Client,
+  input: { issues: GanttIssue[]; edits: CellEdit[]; window: string[]; userId: number },
+): Promise<ApplyPlanResult> {
+  const { issues, edits, window, userId } = input;
+  const known = new Set(issues.map((i) => i.id));
+  const unknown = [...new Set(edits.map((e) => e.issueId))].filter((id) => !known.has(id));
+  if (unknown.length) throw new LawpjError("invalid_input", `這些 issue 不在甘特資源裡：${unknown.join(", ")}`);
+
+  const diff = planDiff(issues, edits, window);
+  if (diff.allocations.length === 0 && diff.dates.length === 0) {
+    return { diff, dateResults: [], skippedIssueIds: [], allocationsWritten: 0 };
+  }
+  const dateResults: DateResult[] = [];
+  for (const d of diff.dates) {
+    const issue: Record<string, string> = {};
+    if (d.startAfter) issue.start_date = d.startAfter;
+    if (d.dueAfter) issue.due_date = d.dueAfter;
+    try {
+      await client.send("PUT", `/issues/${d.issueId}.json`, { issue });
+      dateResults.push({ issueId: d.issueId, ok: true });
+    } catch (e) {
+      dateResults.push({ issueId: d.issueId, ok: false, error: (e as Error).message });
+    }
+  }
+  const skipped = new Set(dateResults.filter((r) => !r.ok).map((r) => r.issueId));
+  const writes = allocationWrites(issues, edits, window, userId).filter((w) => !skipped.has(w.issueId));
+  await setAllocations(client, writes);
+  return { diff, dateResults, skippedIssueIds: [...skipped], allocationsWritten: writes.length };
 }
