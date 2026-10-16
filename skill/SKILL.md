@@ -1,6 +1,6 @@
 ---
 name: pj-axi
-description: 操作 LawPJ（Easy Redmine）——查 issue 內容／變更歷史／附件／需求單正本並反覆確認規格、查專案層級個人工時；列今天動過的 issue 並登工時；依大綱建立含父子結構的 issue tree（含建在里程碑底下）；更新既有 issue（加討論、改狀態、換指派、附加概述、上傳截圖）。
+description: 操作 LawPJ（Easy Redmine）——查 issue 內容／變更歷史／附件／需求單正本並反覆確認規格、查專案層級個人工時；列今天動過的 issue 並登工時；依大綱建立含父子結構的 issue tree（含建在里程碑底下）；更新既有 issue（寫進概述〔預設〕、明確要求才加討論、改狀態、換指派、上傳截圖）。
 argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時／建立＋大綱／更新＋要改什麼）"
 disable-model-invocation: true
 ---
@@ -16,13 +16,14 @@ disable-model-invocation: true
 | 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md` |
 | 「我花了多少時間／哪些專案有我的工時」——查某(些)專案的個人耗時 | Read `mode-hours.md` |
 | 依大綱**建立**一批 issue（含父子 tree、建在某需求單或某 issue／里程碑底下） | Read `mode-create.md` |
-| **改**既有 issue——回覆／加討論、改狀態、改優先級、換指派、改日期、寫進概述、上傳截圖、關掉它 | Read `mode-update.md` |
+| **改**既有 issue——寫進概述（預設）、回覆／加討論（僅明確要求時）、改狀態、改優先級、換指派、改日期、上傳截圖、關掉它 | Read `mode-update.md` |
 | **登工時**——「幫我填今天的工時」「今天我做了哪些單」 | 本檔「登工時」一節（不必載入模式檔） |
 
 - 模式絕不混用：把查耗時做成列 issue、把抓需求做成算時數、把「改這張」做成「在這張底下建子任務」，都是搞錯方向。
 - **給既有 issue 編號時，「建子任務」與「改這張」是完全不同的操作**；判斷不出來就先問，不要猜了就動手。
   - create 的說法：「在 #xxx 底下建／開／拆…」「幫 #xxx 加子任務」「建在里程碑03 底下」。
-  - update 的說法：「回覆 #xxx」「把 #xxx 改成…」「#xxx 轉給…」「補到 #xxx 的概述」「附到 #xxx」「關掉 #xxx」。
+  - update 的說法：「回覆 #xxx」（討論）「把 #xxx 改成…」「#xxx 轉給…」「寫在／補到／記在 #xxx」「補到 #xxx 的概述」（概述）「附到 #xxx」「關掉 #xxx」。
+  - 寫進 issue 預設是概述；只有明確說「回覆、留言、討論、回給測試人員」才是討論。
   - 只給編號沒給動作（「#204178」）：先問要做什麼。
 - 一句話跨模式很正常（例：「看完 #204178 的規格後在它底下建子任務」）：依序載入對應的模式檔，各自照做。
 
@@ -49,7 +50,7 @@ disable-model-invocation: true
 - **需求單 ＝ 專案 ＝ project ＝ pj ＝ `ITX###-###` 代號**——全是同一個東西（Redmine 的一個 project）。使用者講「需求單」「單號」「pj」「專案」「ITG026-040」時，指的都是它。
 - **issue** 是某需求單底下的**子任務／工項**，id 是 **6 位純數字**（如 `204178`）。**千萬別把「需求單」當成 issue**：「有工時的需求單」＝「有工時的**專案**」，要的是專案層級答案。
 - **里程碑**是需求單的**頂層 issue**（追蹤類型「里程碑」，例：「里程碑03：程式開發完成」），**不是** Redmine 的版本；工項掛在它底下當子 issue。`pj-axi project milestones <需求單號>` 列得出來。
-- **概述**＝issue 的說明內文（`description`）。要補內容一律以**統一小標題 `h4. ▼ YYYY-MM-DD <login>`** 附加在最下方，不動原文（見 `mode-update.md`）。
+- **概述**＝issue 的說明內文（`description`）。要補內容一律以**統一小標題 `h4. ▼ YYYY-MM-DD <login>`** 附加在最下方，不動原文（見 `mode-update.md`）。區塊標題是 h4，內文小標用粗體或 h5。討論（`notes`）只在使用者明確要求回覆、留言時才用。
 - **需求單正本**＝受理檔／SRS／SA，掛在專案的文件模組、**不在 issue 上**。issue 的概述空白是常態。
 
 需求單號 → project_id：`pj-axi project resolve ITG026-040 [ITU025-042 …]`。`多筆相符`時全部列給使用者挑，不要猜。其他指令（`issue list --project`、`project docs`、`project milestones`、`hours`）也直接吃代號。
