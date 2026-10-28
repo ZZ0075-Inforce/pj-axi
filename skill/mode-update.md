@@ -125,3 +125,5 @@ pj-axi upload <issue> <檔案> [--to notes|description] [--notes-file <文字檔
 ## 「關掉」issue 怎麼做
 
 issue 刪不掉。要收掉一張 issue 就是**改成 `isClosed: true` 的狀態**——`pj-axi ref statuses --issue <id>` 的 `isClosed` 欄看得出這張能轉的哪些是已關閉類。
+
+**整張需求單做完、要一次收掉自己的工項**（「ITG025-190 做完了，全部改已解決」）用 `pj-axi issue resolve <需求單號>`，不用自己組 plan：只動指派給使用者的未結案、不動里程碑、子單先送；workflow 不允許的那張預覽就標「不送」。臭蟲預設不送（慣例見上方「修完要交還時」），使用者明確說臭蟲也要直接已解決才加 `--include-bugs`；要留幾張不關用 `--except <id,id>`。一樣照確認閘：先預覽、完整呈現 `targets`（含 `send` 與 `warning` 欄）與 `skipped`、確認後才 `--apply`。

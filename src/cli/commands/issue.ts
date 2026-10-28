@@ -1,7 +1,9 @@
-// issue get｜list｜search｜create｜update
+// issue get｜list｜search｜create｜update｜resolve
 
+import { readFileSync } from "node:fs";
 import {
   applyCreatePlan,
+  applyResolve,
   applyUpdates,
   type CreateResult,
   getIssue,
@@ -9,9 +11,12 @@ import {
   type IssueInclude,
   listIssues,
   parseIssueId,
+  previewResolve,
   previewUpdates,
+  type ResolveCandidate,
   resolveCreateTarget,
   resolveProject,
+  RESOLVED_STATUS_NAME,
   searchIssues,
   validateCreatePlan,
   validateUpdatePlan,
@@ -320,6 +325,95 @@ export const issueUpdate: Command = {
       summary.fail
         ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", `看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]
         : [`看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`],
+    );
+    if (summary.fail) process.exitCode = 1;
+  },
+};
+
+/** 這張會不會送（純判斷，CLI 預覽與 --apply 用同一條）。 */
+function resolveSkipReason(c: ResolveCandidate, includeBugs: boolean, except: Set<number>): string | undefined {
+  if (c.blocked) return c.blocked;
+  if (except.has(c.issue.id)) return "--except 排除";
+  if (c.optIn && !includeBugs) return `${c.optIn}（加 --include-bugs）`;
+  return undefined;
+}
+
+export const issueResolve: Command = {
+  name: "issue resolve",
+  summary: `需求單做完時，把指派給我的未結案 issue 一次改成「${RESOLVED_STATUS_NAME}」（預設只預覽，--apply 才寫入）`,
+  usage: "pj-axi issue resolve <需求單號|project_id> [--except <id,id>] [--include-bugs] [--notes-file <檔>] [--apply]",
+  options: { except: { type: "string" }, "include-bugs": { type: "boolean" }, "notes-file": { type: "string" }, ...APPLY_OPTION },
+  notes: [
+    "只動這張需求單裡指派給你的未結案 issue；里程碑不動（列在 skipped）。子專案的 issue 不算。",
+    "workflow 不允許轉已解決的那張不送（預覽 send 欄寫原因）；臭蟲預設不送（慣例是改已修正並轉回開立人），要送加 --include-bugs。",
+    "子單先送、父單後送；--apply 會讀回比對，沒生效的列 notApplied。",
+    "--notes-file 會在每張都貼同一則討論（收不回）——只有使用者明確要求才帶。",
+  ],
+  async run(ctx, v, pos) {
+    const arg = needPositional(pos, 0, "需求單號或 project_id", this.usage);
+    const except = new Set(
+      (str(v.except) ?? "")
+        .split(",")
+        .map((s) => s.trim().replace("#", ""))
+        .filter(Boolean)
+        .map((s) => {
+          const n = Number(s);
+          if (!Number.isInteger(n) || n <= 0) throw new UsageError(`--except 要是逗號分隔的 issue 編號：${s}`);
+          return n;
+        }),
+    );
+    const notesFile = str(v["notes-file"]);
+    const notes = notesFile ? readFileSync(notesFile, "utf8").trim() : undefined;
+    const c = ctx();
+    const project = /^\d+$/.test(arg) ? { id: Number(arg), name: "" } : await resolveProject(c.client, arg);
+    const preview = await previewResolve(c.client, project.id);
+    const projectName = project.name || preview.candidates[0]?.issue.project.name || "";
+    const projectOut = `${projectName} (id ${project.id})`.trim();
+    const includeBugs = bool(v["include-bugs"]);
+    const rows = preview.candidates.map((x) => {
+      const skip = resolveSkipReason(x, includeBugs, except);
+      return compact({
+        id: x.issue.id,
+        subject: x.issue.subject,
+        tracker: x.issue.tracker.name.trim(),
+        status: skip ? x.issue.status.name.trim() : `${x.issue.status.name.trim()} → ${preview.status.name.trim()}`,
+        parent: x.issue.parentId,
+        send: skip ? `不送：${skip}` : "送",
+        warning: x.warnings.join("；") || undefined,
+      });
+    });
+    const toSend = preview.candidates.filter((x) => !resolveSkipReason(x, includeBugs, except)).map((x) => x.issue);
+    const unknownExcept = [...except].filter((id) => !preview.candidates.some((x) => x.issue.id === id));
+    const warnings = unknownExcept.length ? [`--except 裡這些不在候選內：${unknownExcept.join(", ")}`] : [];
+    if (preview.candidates.length === 0) {
+      print({ project: projectOut, message: "這張需求單沒有指派給你、可改成已解決的未結案 issue", skipped: preview.skipped }, [
+        `pj-axi issue list --project ${arg} --status all`,
+      ]);
+      return;
+    }
+    if (!bool(v.apply)) {
+      print(
+        { mode: "preview", project: projectOut, toStatus: `${preview.status.name.trim()} (id ${preview.status.id})`, willSend: toSend.length, targets: rows, notes: notes ?? "", skipped: preview.skipped, warnings },
+        toSend.length
+          ? ["確認清單後同一指令加 --apply 才會送出", "要排除某幾張：--except <id,id>"]
+          : ["沒有可送的 issue：看 send 欄的原因"],
+      );
+      return;
+    }
+    if (toSend.length === 0) throw new UsageError("沒有可送的 issue（先不帶 --apply 看 send 欄的原因）");
+    const { results, summary } = await applyResolve(c.client, toSend, preview.status.id, { notes });
+    print(
+      {
+        mode: "applied",
+        project: projectOut,
+        summary,
+        results: results.map((r) =>
+          compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
+        ),
+      },
+      summary.fail
+        ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", ...(notes ? ["重送時別再帶 --notes-file（第一次已寫入）"] : [])]
+        : [`pj-axi issue list --project ${arg} --status closed --limit 10`],
     );
     if (summary.fail) process.exitCode = 1;
   },

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Command } from "./command.ts";
 import { apiGet } from "./commands/api.ts";
-import { issueCreate, issueGet, issueList, issueSearch, issueUpdate } from "./commands/issue.ts";
+import { issueCreate, issueGet, issueList, issueResolve, issueSearch, issueUpdate } from "./commands/issue.ts";
 import { attachmentGet, hours, projectDocs, projectMilestones, projectResolve, upload } from "./commands/project.ts";
 import { activity, ganttGet, ganttSet, home, ref, timeCreate, timeDelete, timeList, timeTouched } from "./commands/time.ts";
 import { type Ctx, makeCtx } from "./context.ts";
@@ -18,6 +18,7 @@ export const COMMANDS: Command[] = [
   issueSearch,
   issueCreate,
   issueUpdate,
+  issueResolve,
   projectResolve,
   projectDocs,
   projectMilestones,

@@ -16,3 +16,4 @@ export * from "./tree.ts";
 export * from "./milestones.ts";
 export * from "./update.ts";
 export * from "./worklog.ts";
+export * from "./resolve.ts";
