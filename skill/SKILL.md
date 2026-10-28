@@ -1,6 +1,6 @@
 ---
 name: pj-axi
-description: 操作 LawPJ（Easy Redmine）——查 issue 內容／變更歷史／附件／需求單正本並反覆確認規格、查專案層級個人工時；列今天動過的 issue 並登工時；依大綱建立含父子結構的 issue tree（含建在里程碑底下）；更新既有 issue（寫進概述〔預設〕、明確要求才加討論、改狀態、換指派、上傳截圖）。
+description: 操作 LawPJ（Easy Redmine）——查 issue 內容／變更歷史／附件／需求單正本並反覆確認規格、查專案層級個人工時；列今天動過的 issue 並登工時；依大綱建立含父子結構的 issue tree（含建在里程碑底下）；更新既有 issue（寫進概述〔預設〕、明確要求才加討論、改狀態、換指派、上傳截圖、整張需求單做完時一次改已解決）。
 argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時／建立＋大綱／更新＋要改什麼）"
 disable-model-invocation: true
 ---
@@ -16,7 +16,7 @@ disable-model-invocation: true
 | 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md` |
 | 「我花了多少時間／哪些專案有我的工時」——查某(些)專案的個人耗時 | Read `mode-hours.md` |
 | 依大綱**建立**一批 issue（含父子 tree、建在某需求單或某 issue／里程碑底下） | Read `mode-create.md` |
-| **改**既有 issue——寫進概述（預設）、回覆／加討論（僅明確要求時）、改狀態、改優先級、換指派、改日期、上傳截圖、關掉它 | Read `mode-update.md` |
+| **改**既有 issue——寫進概述（預設）、回覆／加討論（僅明確要求時）、改狀態、改優先級、換指派、改日期、上傳截圖、關掉它、整張需求單做完一次改已解決 | Read `mode-update.md` |
 | **登工時**——「幫我填今天的工時」「今天我做了哪些單」 | 本檔「登工時」一節（不必載入模式檔） |
 
 - 模式絕不混用：把查耗時做成列 issue、把抓需求做成算時數、把「改這張」做成「在這張底下建子任務」，都是搞錯方向。

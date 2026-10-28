@@ -127,3 +127,6 @@ pj-axi upload <issue> <檔案> [--to notes|description] [--notes-file <文字檔
 issue 刪不掉。要收掉一張 issue 就是**改成 `isClosed: true` 的狀態**——`pj-axi ref statuses --issue <id>` 的 `isClosed` 欄看得出這張能轉的哪些是已關閉類。
 
 **整張需求單做完、要一次收掉自己的工項**（「ITG025-190 做完了，全部改已解決」）用 `pj-axi issue resolve <需求單號>`，不用自己組 plan：只動指派給使用者的未結案、不動里程碑、子單先送；workflow 不允許的那張預覽就標「不送」。臭蟲預設不送（慣例見上方「修完要交還時」），使用者明確說臭蟲也要直接已解決才加 `--include-bugs`；要留幾張不關用 `--except <id,id>`。一樣照確認閘：先預覽、完整呈現 `targets`（含 `send` 與 `warning` 欄）與 `skipped`、確認後才 `--apply`。
+
+- **回報結果**：`--apply` 一樣逐筆讀回，`results` 每筆 `ok`／`changed`／`notApplied`／`error`，判讀同 U4。回報時先講 `summary`（成功幾張、失敗幾張），再逐張列失敗的 `#id` 與原因；成功的不必逐張列，除非使用者要。失敗的那張還是未結案，**不要自己換狀態重試**；有帶 `--notes-file` 的話重送時拿掉（第一次已寫入）。預覽的 `warning`「底下還有別人的未結案子單」那張若失敗，多半就是這個原因，一起講。
+- **`issue resolve` 只會改成「已解決」**。使用者說的是「撤銷」「已結束」「作廢」就不是這個指令：先問清楚要改成哪個狀態、哪幾張，再用 `ref statuses --issue <id>` 確認能轉、照 U1–U4 組 plan 用 `issue update`。
