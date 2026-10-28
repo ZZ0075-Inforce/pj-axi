@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
 import {
+  applyBatch,
   applyResolve,
+  batchStatusOptions,
+  classifyBatch,
   classifyResolve,
   createClient,
   currentUser,
   findResolvedStatus,
   type Issue,
+  loadBatch,
   orderChildrenFirst,
+  type ResolveCandidate,
   previewResolve,
 } from "../src/core/index.ts";
 import { type Call, fakeFetch, type Route } from "./fake-fetch.ts";
@@ -86,10 +91,89 @@ describe("classifyResolve", () => {
     expect(candidates.map((c) => c.issue.id)).toEqual([21, 20, 30, 40]);
     const by = new Map(candidates.map((c) => [c.issue.id, c]));
     expect(by.get(20)!.warnings).toEqual([expect.stringContaining("2 張不是你的")]);
-    expect(by.get(21)).toEqual({ issue: mine[2], warnings: [] });
+    expect(by.get(21)).toEqual({ issue: mine[2], fields: { status_id: 3 }, warnings: [] });
     expect(by.get(30)!.optIn).toContain("臭蟲");
     expect([by.get(20)!.blocked, by.get(30)!.blocked]).toEqual([undefined, undefined]);
     expect(by.get(40)!.blocked).toContain("可轉：新建立、實作中");
+    expect(by.get(40)!.fields).toEqual({});
+  });
+});
+
+describe("classifyBatch", () => {
+  const FIXED = { id: 6, name: "已修正", isClosed: false };
+  const me = { id: 1, name: "我" };
+  const bug = issue(30, { tracker: { id: 1, name: "臭蟲" }, author: { id: 9, name: "開立人" }, assignedTo: me });
+  const task = issue(20, { author: { id: 9, name: "開立人" }, assignedTo: me });
+  const loaded = {
+    issues: [task, bug],
+    allowed: new Map([
+      [20, [{ id: 1, name: "新建立" }, { id: 3, name: "已解決" }]],
+      [30, [{ id: 1, name: "新建立" }, { id: 6, name: "已修正" }]],
+    ]),
+    othersOpenChildren: new Map([[20, 2]]),
+  };
+  const by = (cs: ResolveCandidate[]) => new Map(cs.map((c) => [c.issue.id, c]));
+
+  it("改成非關閉狀態＋轉回開立人：臭蟲不設門檻、不提醒子單；不允許的整張擋、連指派也不送", () => {
+    const out = by(classifyBatch(loaded, { status: FIXED, assignee: { kind: "author" } }));
+    expect(out.get(30)).toEqual({ issue: bug, fields: { status_id: 6, assigned_to_id: 9 }, warnings: [] });
+    expect(out.get(20)!.blocked).toContain("可轉：新建立、已解決");
+    expect(out.get(20)!.fields).toEqual({});
+  });
+
+  it("只換指派：已是那個人的擋下（沒有要改的）、讀不到開立人的擋下", () => {
+    const noAuthor = issue(40, { assignedTo: me });
+    const out = by(
+      classifyBatch({ ...loaded, issues: [task, noAuthor] }, { assignee: { kind: "user", id: 1, name: "我" } }),
+    );
+    expect(out.get(20)!.blocked).toContain("沒有要改的");
+    const toAuthor = by(classifyBatch({ ...loaded, issues: [task, noAuthor] }, { assignee: { kind: "author" } }));
+    expect(toAuthor.get(20)!.fields).toEqual({ assigned_to_id: 9 });
+    expect(toAuthor.get(20)!.warnings).toEqual([]);
+    expect(toAuthor.get(40)!.blocked).toContain("讀不到開立人");
+  });
+
+  it("狀態和現在一樣就只送指派；什麼都沒選 → 全擋", () => {
+    const out = by(classifyBatch(loaded, { status: { id: 1, name: "新建立", isClosed: false }, assignee: { kind: "author" } }));
+    expect(out.get(20)!.fields).toEqual({ assigned_to_id: 9 });
+    expect(classifyBatch(loaded, {}).every((c) => c.blocked === "還沒選要改什麼")).toBe(true);
+  });
+});
+
+describe("batchStatusOptions", () => {
+  const statuses = [
+    { id: 1, name: "新建立", isClosed: false },
+    { id: 3, name: "已解決", isClosed: true },
+    { id: 6, name: "已修正", isClosed: false },
+  ];
+  it("取各張允許狀態的聯集、照全域順序；都不知道就給全部", () => {
+    const issues = [issue(1), issue(2)];
+    const allowed = new Map([
+      [1, [{ id: 6, name: "已修正" }]],
+      [2, [{ id: 3, name: "已解決" }]],
+    ]);
+    expect(batchStatusOptions({ statuses, issues, allowed }).map((s) => s.id)).toEqual([3, 6]);
+    expect(batchStatusOptions({ statuses, issues, allowed: new Map() })).toEqual(statuses);
+  });
+});
+
+describe("loadBatch", () => {
+  it("可指派名單只問第一張候選；assignable: false 不問", async () => {
+    const routes: Record<string, Route> = {
+      "GET /issue_statuses.json": STATUSES,
+      "GET /issues.json": { body: { issues: [raw(1), raw(2)], total_count: 2 } },
+      "GET /easy_autocompletes/allowed_issue_statuses.json": { body: [{ text: "已解決", value: 3 }] },
+      "GET /easy_autocompletes/assignable_users.json": { body: [["", ""], { text: "用戶：", children: [{ "9": "開立人" }] }] },
+    };
+    const { fetch, calls } = fakeFetch(routes);
+    const loaded = await loadBatch(createClient({ apiKey: "x", fetch }), 7);
+    expect(loaded.assignable).toEqual({ users: [{ id: 9, name: "開立人" }], groups: [] });
+    expect(calls.filter((c) => c.path.includes("assignable")).map((c) => c.query.get("issue_id"))).toEqual(["1"]);
+
+    const again = fakeFetch(routes);
+    const noAssign = await loadBatch(createClient({ apiKey: "x", fetch: again.fetch }), 7, { assignable: false });
+    expect(noAssign.assignable).toBeUndefined();
+    expect(again.calls.some((c) => c.path.includes("assignable"))).toBe(false);
   });
 });
 
@@ -157,6 +241,25 @@ describe("applyResolve", () => {
   it("沒選任何 issue → 丟", async () => {
     const { fetch } = fakeFetch({});
     await expect(applyResolve(createClient({ apiKey: "x", fetch }), [], 3)).rejects.toThrow(/沒有選/);
+  });
+});
+
+describe("applyBatch", () => {
+  it("每張送各自的欄位（狀態＋指派）；有一張沒欄位就整批不送", async () => {
+    const { fetch, calls } = fakeFetch(writableRoutes());
+    const client = createClient({ apiKey: "x", fetch });
+    await expect(applyBatch(client, [{ id: 1, fields: { status_id: 6 } }, { id: 2, fields: {} }])).rejects.toThrow(/#2 沒有要改/);
+    expect(calls).toHaveLength(0);
+
+    await applyBatch(client, [
+      { id: 1, fields: { status_id: 6, assigned_to_id: 9 } },
+      { id: 2, parentId: 1, fields: { assigned_to_id: 8 } },
+    ]);
+    const puts = calls.filter((c) => c.method === "PUT");
+    expect(puts.map((c) => [c.path, JSON.parse(String(c.init.body))])).toEqual([
+      ["/issues/2.json", { issue: { assigned_to_id: 8 } }],
+      ["/issues/1.json", { issue: { status_id: 6, assigned_to_id: 9 } }],
+    ]);
   });
 });
 
