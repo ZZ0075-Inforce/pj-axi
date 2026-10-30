@@ -29,7 +29,7 @@ disable-model-invocation: true
 
 ## 工具：一律用 `pj-axi`，不要手刻 curl
 
-所有 LawPJ 操作都走 `pj-axi` 指令（repo `D:\lawFile\sideProject\pj-axi`，已在 PATH；Bash／PowerShell 皆可直接呼叫）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件要用原檔名下載、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
+所有 LawPJ 操作都走 `pj-axi` 指令（repo 即 `<pj-axi repo>`，已在 PATH；Bash／PowerShell 皆可直接呼叫）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件要用原檔名下載、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
 
 - **用法以 `pj-axi <指令> --help` 為準**（含 plan JSON 格式、可改欄位）；本 skill 只寫 CLI 管不到的工作規則。`pj-axi --help` 列全部指令。
 - `pj-axi`（不帶參數）：我是誰、未結案數、今天已登工時。
@@ -80,4 +80,4 @@ disable-model-invocation: true
 
 - `error.code: unauthorized`（401）：key 無效或過期。
 - `error.code: forbidden`（403）：沒有權限，照實回報，不要換別的方法硬撈。
-- 懷疑 `pj-axi` 本身有 bug：原始碼在 `D:\lawFile\sideProject\pj-axi\src\core\`，修那裡（有 vitest），不要在 skill 裡繞過它。
+- 懷疑 `pj-axi` 本身有 bug：原始碼在 `<pj-axi repo>/src/core/`，修那裡（有 vitest），不要在 skill 裡繞過它。
