@@ -35,7 +35,7 @@ disable-model-invocation: true
 - `pj-axi`（不帶參數）：我是誰、未結案數、今天已登工時。
 - 輸出是 TOON（像 YAML＋表格），尾端 `help[]` 是建議的下一步。
 - 錯誤也寫在 stdout 的 `error:` 區塊（`code`／`message`／`hint`），exit code 1；用法錯 exit 2。照 `hint` 處理。
-- 還沒包成指令的端點：唯讀的 `pj-axi api get <path> [--query k=v]...`（只能 GET；Git Bash 下 path 別加開頭的 `/`）。能讀什麼、哪些 403／401，記在 pj-axi 的 README。常用到的端點回 pj-axi 包成正式指令，不要長期靠 `api get`。
+- 還沒包成指令的端點：唯讀的 `pj-axi api get <path> [--query k=v]...`（只能 GET；Git Bash 下 path 別加開頭的 `/`）。能讀什麼、哪些 403／401，記在 pj-axi 的 `docs/api-notes.md`。常用到的端點回 pj-axi 包成正式指令，不要長期靠 `api get`。
 - 需要 `LAWPJ_API_KEY` 環境變數（40 字元）。`error.code: no_api_key`／`unauthorized` 時照 `hint` 請使用者設定。
 - **中文與換行一律走檔案**（plan JSON、`--notes-file` 寫到 scratchpad），不要塞進命令列。
 
