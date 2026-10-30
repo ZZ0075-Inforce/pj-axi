@@ -13,7 +13,7 @@ LawPJ（公司的 Easy Redmine，`lawpj.lawbroker.com.tw`）的命令列工具�
 需要 node ≥ 23.6 與 pnpm。
 
 ```
-git clone <本 repo> D:\lawFile\sideProject\pj-axi
+git clone https://github.com/ZZ0075-Inforce/pj-axi.git D:\lawFile\sideProject\pj-axi
 cd D:\lawFile\sideProject\pj-axi
 pnpm install
 pnpm add -g link:D:/lawFile/sideProject/pj-axi   # 把 pj-axi 放上 PATH
