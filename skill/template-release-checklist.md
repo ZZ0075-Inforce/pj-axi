@@ -87,12 +87,15 @@ ITG026-140 的 #214379 是改好的樣子：
 
 上線資料庫異動申請不另建 issue，改寫需求單原有的「DBA上線」issue（ITG026-140 的 #214381 是填好的樣子）：
 
-- **挑哪張**：「正式上線」里程碑底下、標題「DBA上線」、沒有指派者的那張（「SE上版程式」也用同一個指令找）：
-  `pj-axi issue list --project <需求單號> --anyone --status all --fields assignee,parent`。
+- **挑哪張**：「正式上線」里程碑底下、標題「DBA上線」的 issue（「SE上版程式」也用同一個指令找）：
+  `pj-axi issue list --project <需求單號> --anyone --status all --fields assignee,parent`。兩個條件都要符合：
+  - 指派者：**沒有指派者，或已指派給「IT資管處DBA上線群組」**（group 885）。
+  - 概述**沒有別人寫過**：空白可以用；有內容時用 `pj-axi issue get <id> --journals --details` 看概述是誰改的（改概述是欄位變更，只加 `--journals` 不會列出；建立時就寫好的概述不會出現在變更明細，看 issue 的 `author`），全部是自己寫的才能用。
+  - 不符合的不要動；有別人寫過的、或一張都不符合時，回報使用者決定，不自己新建。
 - **subject**：`資料庫異動申請_<系統>_V<版號>`，例 `資料庫異動申請_Law-Remoting-QZ_V19.01`（`V` 後面沒有點）。
   系統是重新打包上線的 webapp，不是改到的共用 jar；版號取該系統 `prod` 分支上這張單的版號 commit（只改 pom `<version>` 的那個），
   不要拿 prod log 最新的版號（不一定單調）。系統或版號不確定就問使用者。
-- **description**（整段取代原本的空白）：
+- **description**（整段取代原本的空白或自己先前寫的內容）：
   ```
   資料庫: @【db】
   <pre>
@@ -103,7 +106,7 @@ ITG026-140 的 #214379 是改好的樣子：
   ```
   只放正式要跑的 02 檔；沒有 `&` 就不加前兩行。不另加單獨一行 `;`、不放 COMMIT、不放驗證查詢。
 - **start_date、due_date 必填**，兩個都填上線日（`YYYY-MM-DD`；例 #214381 都是 2026-11-04）。上線日不確定就問使用者。
-- **assigned_to_id 一定要一起送**：指派給「IT資管處DBA上線群組」（group id 885）。這張原本沒有指派者，LawPJ 對它做任何更新都會回
+- **assigned_to_id 一定要一起送**：指派給「IT資管處DBA上線群組」（group id 885；已經是就照樣帶上）。沒有指派者的 issue，LawPJ 對它做任何更新都會回
   「指派給 不能為空字元」、整筆不寫入。指派後 DBA 群組會收到通知，預覽時要特別提醒使用者。
 - 五項放在同一個 target 送：
   `{"targets":[{"key":<id>,"subject":"…","assigned_to_id":885,"start_date":"<上線日>","due_date":"<上線日>","description":"…"}]}`
