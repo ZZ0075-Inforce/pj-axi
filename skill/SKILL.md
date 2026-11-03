@@ -16,7 +16,7 @@ disable-model-invocation: true
 | 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md` |
 | 「我花了多少時間／哪些專案有我的工時」——查某(些)專案的個人耗時 | Read `mode-hours.md` |
 | 依大綱**建立**一批 issue（含父子 tree、建在某需求單或某 issue／里程碑底下） | Read `mode-create.md` |
-| 建或回填 **`[PG]上線 checklist`**（上線步驟、cherry-pick hash 表） | Read `template-release-checklist.md`，再照它指的 `mode-create.md`／`mode-update.md` |
+| 建或回填 **`[PG]上線 checklist`**（上線步驟、cherry-pick hash 表）；把需求單的 **「DBA上線」issue 改成資料庫異動申請**（改名、寫 DML、填上線日、指派 DBA 群組） | Read `template-release-checklist.md`，再照它指的 `mode-create.md`／`mode-update.md` |
 | **改**既有 issue——寫進概述（預設）、回覆／加討論（僅明確要求時）、改狀態、改優先級、換指派、改日期、上傳截圖、關掉它、整張需求單做完一次改已解決 | Read `mode-update.md` |
 | **登工時**——「幫我填今天的工時」「今天我做了哪些單」 | 本檔「登工時」一節（不必載入模式檔） |
 

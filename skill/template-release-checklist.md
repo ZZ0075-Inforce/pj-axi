@@ -44,6 +44,7 @@ h4. 2. DB（【DB】，【schema】）→ 上線資料庫異動申請單
 * ☐ 01_check_before.sql：唯讀，(1) 查現況、(2) 逐列產生復原語法，兩份結果都要存檔
 * ☐ 02_【異動】.sql：【改什麼】，預期更新列數 = 【怎麼算】
 * 退版：照 99_rollback.sql 的步驟，執行 01 (2) 存檔的復原語法
+* ☐ 需求單「DBA上線」issue 改名 資料庫異動申請_【系統】_V【版號】、概述寫入 02 的 DML、開始／完成日期填上線日、指派 DBA 上線群組 → #【issue id】
 
 h4. 3. 上線時機
 
@@ -67,6 +68,33 @@ h4. 5. 異常處理
 ```
 
 **cherry-pick hash 表是固定欄位**：每個開了 hotfix 的 repo 一列，五欄都要有；還沒做的格子填 `☐`，做完填 sha（CP commit、基底、merge commit 都寫 sha 前 7～8 碼）。
+
+## DB 異動申請單（需求單的「DBA上線」issue，走 `mode-update.md`）
+
+上線資料庫異動申請不另建 issue，改寫需求單原有的「DBA上線」issue（ITG026-140 的 #214381 是填好的樣子）：
+
+- **挑哪張**：「正式上線」里程碑底下、標題「DBA上線」、沒有指派者的那張：
+  `pj-axi issue list --project <需求單號> --anyone --status all --fields assignee,parent`。
+- **subject**：`資料庫異動申請_<系統>_V<版號>`，例 `資料庫異動申請_Law-Remoting-QZ_V19.01`（`V` 後面沒有點）。
+  系統是重新打包上線的 webapp，不是改到的共用 jar；版號取該系統 `prod` 分支上這張單的版號 commit（只改 pom `<version>` 的那個），
+  不要拿 prod log 最新的版號（不一定單調）。系統或版號不確定就問使用者。
+- **description**（整段取代原本的空白）：
+  ```
+  資料庫: @【db】
+  <pre>
+  -- 關閉"&"替代變數
+  SET DEFINE OFF
+  【02 檔的 DML，與檔案一致】
+  </pre>
+  ```
+  只放正式要跑的 02 檔；沒有 `&` 就不加前兩行。不另加單獨一行 `;`、不放 COMMIT、不放驗證查詢。
+- **start_date、due_date 必填**，兩個都填上線日（`YYYY-MM-DD`；例 #214381 都是 2026-11-04）。上線日不確定就問使用者。
+- **assigned_to_id 一定要一起送**：指派給「IT資管處DBA上線群組」（group id 885）。這張原本沒有指派者，LawPJ 對它做任何更新都會回
+  「指派給 不能為空字元」、整筆不寫入。指派後 DBA 群組會收到通知，預覽時要特別提醒使用者。
+- 五項放在同一個 target 送：
+  `{"targets":[{"key":<id>,"subject":"…","assigned_to_id":885,"start_date":"<上線日>","due_date":"<上線日>","description":"…"}]}`
+  （description 用 `jq --rawfile` 組，避免手動跳脫）。`--apply` 前再讀一次線上原文確認沒被別人改，送出後讀回逐項比對。
+- 做完把 issue id 補進 checklist「2. DB」那行。
 
 ## 進度回填（走 `mode-update.md`）
 
