@@ -198,6 +198,22 @@ describe("update", () => {
     expect(() => validateUpdatePlan({ targets: [{ key: 1, description: "  " }] })).toThrow(/不支援清空概述/);
   });
 
+  it("subject 去頭尾空白、空白直接擋；讀回標題不同列進 notApplied", async () => {
+    expect(validateUpdatePlan({ targets: [{ key: 1, subject: " 新標題 " }] }).targets[0]!.fields).toEqual({ subject: "新標題" });
+    expect(() => validateUpdatePlan({ targets: [{ key: 1, subject: " " }] })).toThrow(/不支援清空標題/);
+    const readBack = (subject: string) =>
+      fakeFetch({
+        "PUT /issues/7.json": { status: 204 },
+        "GET /issues/7.json": {
+          body: { issue: { id: 7, subject, project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" } } },
+        },
+      });
+    const ok = await applyUpdates(createClient({ apiKey: "k", fetch: readBack("新標題").fetch }), [{ key: 7, fields: { subject: "新標題" } }]);
+    expect(ok.results[0]).toMatchObject({ ok: true, changed: ["subject"] });
+    const ng = await applyUpdates(createClient({ apiKey: "k", fetch: readBack("舊標題").fetch }), [{ key: 7, fields: { subject: "新標題" } }]);
+    expect(ng.results[0]).toMatchObject({ ok: false, notApplied: ["subject"] });
+  });
+
   // 實測：workflow 不允許的 status_id 回 2xx、靜默忽略，notes 照寫
   it("PUT 成功但讀回沒變的欄位列進 notApplied、ok: false", async () => {
     const { fetch, calls } = fakeFetch({

@@ -270,12 +270,12 @@ export const issueCreate: Command = {
 
 export const issueUpdate: Command = {
   name: "issue update",
-  summary: "依 plan 更新 issue：討論、狀態、優先級、指派、日期、預估、概述（預設只預覽，--apply 才寫入）",
+  summary: "依 plan 更新 issue：標題、討論、狀態、優先級、指派、日期、預估、概述（預設只預覽，--apply 才寫入）",
   usage: "pj-axi issue update --plan <plan.json|-> [--apply]",
   options: { plan: { type: "string" }, ...APPLY_OPTION },
   notes: [
     'plan：{"targets":[{"key":210459,"notes":"原因：…\\n處理：…"},{"key":210461,"notes":"已修正，麻煩重測","status_id":6,"assigned_to_id":123}]}',
-    "可改欄位：notes, status_id, priority_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
+    "可改欄位：subject（標題）, notes, status_id, priority_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
     "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
     "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。兩者不能同時給。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
@@ -291,7 +291,7 @@ export const issueUpdate: Command = {
     const rows = previews.map((p) =>
       compact({
         id: p.key,
-        subject: p.subject,
+        subject: p.after.subject !== undefined ? `${p.subject} → ${p.after.subject}` : p.subject,
         tracker: p.trackerName,
         status: p.after.status ? `${p.before.status} → ${p.after.status}` : p.before.status,
         priority: p.after.priority ? `${p.before.priority ?? "（無）"} → ${p.after.priority}` : undefined,

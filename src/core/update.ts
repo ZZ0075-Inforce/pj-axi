@@ -15,6 +15,7 @@ import { currentUser, getIssue, type Issue } from "./issues.ts";
 import { findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
+  "subject",
   "notes",
   "status_id",
   "priority_id",
@@ -28,6 +29,8 @@ export const UPDATE_FIELDS = [
 ] as const;
 
 export type UpdateFields = {
+  /** 標題（改名）。不支援清空。 */
+  subject?: string;
   notes?: string;
   status_id?: number;
   /** 優先級（處理時限）；用 `listPriorities` 查。 */
@@ -57,6 +60,11 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; war
     const key = Number(String(t.key ?? "").replace("#", ""));
     if (!Number.isInteger(key) || key <= 0) throw new LawpjError("invalid_input", `target.key 要是 issue 編號：${String(t.key)}`);
     const fields: UpdateFields = {};
+    if (t.subject !== undefined && t.subject !== null) {
+      const s = String(t.subject).trim();
+      if (!s) throw new LawpjError("invalid_input", `#${key} 的 subject 是空的：不支援清空標題`);
+      fields.subject = s;
+    }
     const notes = String(t.notes ?? "").trim();
     if (notes) fields.notes = notes;
     for (const k of ["status_id", "priority_id", "assigned_to_id", "done_ratio"] as const) {
@@ -119,6 +127,7 @@ export type UpdatePreview = {
     description: string;
   };
   after: {
+    subject?: string;
     status?: string;
     priority?: string;
     assignedTo?: string;
@@ -192,6 +201,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
       }
       after.assignedTo = name;
     }
+    if (t.fields.subject !== undefined) after.subject = t.fields.subject;
     if (t.fields.start_date) after.startDate = t.fields.start_date;
     if (t.fields.due_date) after.dueDate = t.fields.due_date;
     if (t.fields.estimated_hours !== undefined) after.estimatedHours = t.fields.estimated_hours;
@@ -233,6 +243,7 @@ export function unappliedFields(fields: UpdateFields, issue: Issue): string[] {
   const miss = (k: keyof UpdateFields, ok: boolean) => {
     if (fields[k] !== undefined && !ok) out.push(k);
   };
+  miss("subject", issue.subject.trim() === fields.subject);
   miss("status_id", issue.status.id === fields.status_id);
   miss("priority_id", issue.priority?.id === fields.priority_id);
   miss("assigned_to_id", issue.assignedTo?.id === fields.assigned_to_id);
