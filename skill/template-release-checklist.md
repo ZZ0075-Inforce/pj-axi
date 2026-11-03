@@ -22,25 +22,32 @@ h4. 現況（【YYYY-MM-DD】）
 
 * ☐ ot 驗證完成：【repo】的【需求單號】已 merge 進 ot 並 push（【repo】【ot merge sha】），【在 ot 測過哪些項目】
 * ☐ 已模擬把【N】個 commit cherry-pick 到 origin/pre_prod（【repo】【當時的 origin/pre_prod sha】），【有沒有衝突】；【被改的檔在 pre_prod 與 ot 改動前是否相同】；【新程式呼叫的既有方法在 pre_prod 是否已存在】
-* ☐ 已開 hotfix_【需求單號】並 cherry-pick（cherry-pick hash 見下表），CP commit 與 ot 上的來源 commit 比對 patch-id【相同／不同】
+* ☐ 選路：【repo】【ot 直接 merge／hotfix】，因為【模擬結果等於 ot＝ot 與 pre_prod 只差這張單／ot 上還有別張單的改動沒上 pre_prod】
+* ☐ 【hotfix 路才有】已開 hotfix_【需求單號】並 cherry-pick 成 CP commit，與 ot 上的來源 commit 比對 patch-id【相同／不同】
+* ☐ prod commit 與 pre_prod merge 的改動比對 patch-id【相同／不同】
 
-|_. repo |_. hotfix CP commit |_. 基底（origin/pre_prod） |_. 包含的 ot commit |_. merge 回 pre_prod |
-| 【repo】 | ☐ | ☐ | 【ot sha】、【ot sha】 | ☐ |
+|_. repo |_. CP commit |_. 基底（origin/pre_prod） |_. 包含的 ot commit |_. merge 進 pre_prod |_. prod commit |
+| 【repo】 | ☐ | ☐ | 【ot sha】、【ot sha】 | ☐ | ☐ |
+| 【殼 repo】 | — | — | — | — | ☐ |
 
 h4. 1. 程式（只重上【要重新打包的系統】）
 
-* ☐ 開 hotfix 前先 git fetch，把本機 pre_prod 快轉到 origin/pre_prod
-* ☐ 【repo】：從 pre_prod 開 hotfix_【需求單號】，cherry-pick 【ot sha】、【ot sha】 → CP 【CP sha】
-* ☐ 【repo】：hotfix_【需求單號】 merge --no-ff 回 pre_prod（merge 後把 sha 補進上表）
+* ☐ 先 git fetch origin、git fetch prod，本機 pre_prod、prod 快轉到遠端
+* ☐ 【repo】：【ot 直接 merge --no-ff 進 pre_prod／從 pre_prod 開 hotfix_【需求單號】，cherry-pick 【ot sha】、【ot sha】 → CP 【CP sha】，merge --no-ff 回 pre_prod】（merge 後把 sha 補進上表）
 ** 【ot sha】：【這個 commit 改了什麼】
-* ☐ commit 一律帶公司表頭（hotfix 分支是 CP）；push 由 PG 自己做
-* ☐ 打包【系統】war 上線
+* ☐ 【repo】：本機 prod cherry-pick pre_prod 的 merge → 【repo】(【系統】.V【版號】) 【prod sha】
+* ☐ 【殼 repo】：本機 prod 補版號 commit 【系統】.V【版號】（只改 pom version）→ 【prod sha】
+* ☐ 開發、hotfix 的 commit 帶公司表頭（hotfix 分支是 CP）；prod commit 照 prod 格式
+* ☐ push：PG 審核後自己 push 各 repo 的 pre_prod、prod；push 完檢查 ot／pre_prod／prod 都沒有沒推的 commit
+* ☐ 從本機 prod 打包【系統】war 上線
 ** 打包前確認【系統】的本機測試專用設定檔沒有改動（git status 乾淨）
 * ☐ SpotBugs 掃描上線的【系統】war（version 【版號】）：全量【N】筆、CORRECTNESS 【N】；改到的類別落在本次改動範圍的：【無／類別:行 說明】
 * ☐ 需求單「SE上版程式」issue 改名 [系統上線 / 【主機】 / 【repo 全小寫】 / V【版號】 ]、開始／完成日期填上線日、確認指派開發上線群組 → #【issue id】
 * 影響範圍：【改了哪些共用模組、呼叫端在哪、哪些系統不用跟著重上】
 
 h4. 2. DB（【DB】，【schema】）→ 上線資料庫異動申請單
+
+（沒有 DB 異動時整段寫「無」，「DBA上線」issue 不動。）
 
 * 檔案：【sql 資料夾】，只附 01、02、99；T 開頭的是 ot 測試用，不要附
 * ☐ 01_check_before.sql：唯讀，(1) 查現況、(2) 逐列產生復原語法，兩份結果都要存檔
@@ -69,7 +76,8 @@ h4. 5. 異常處理
 # 【例：排程記 F 時怎麼補發，逐步寫】
 ```
 
-**cherry-pick hash 表是固定欄位**：每個開了 hotfix 的 repo 一列，五欄都要有；還沒做的格子填 `☐`，做完填 sha（CP commit、基底、merge commit 都寫 sha 前 7～8 碼）。
+**hash 表是固定欄位**：每個上線的 repo 一列，六欄都要有；還沒做的格子填 `☐`，做完填 sha（都寫 sha 前 7～8 碼）。
+ot 直接 merge 進 pre_prod 的 repo，CP 欄填「—（ot 直接 merge）」；只補版號的殼 repo 只填 prod commit，其餘填「—」。
 
 ## 程式上版單（需求單的「SE上版程式」issue，走 `mode-update.md`）
 
@@ -77,8 +85,8 @@ ITG026-140 的 #214379 是改好的樣子：
 
 - **挑哪張**：「正式上線」里程碑底下、標題「SE上版程式」的那張（查法同下一節）。
 - **subject**：`[系統上線 / <主機> / <repo 全小寫> / V<版號> ]`，例 `[系統上線 / ws-file / law-remoting-qz / V19.01 ]`。
-  主機是 war 部署的主機群；版號與下一節「資料庫異動申請」那張相同（`V` 後面沒有點）；`V<版號>` 後面留一個空格再接 `]`。
-  不加上線時段（舊單有「中午」段、repo 大小寫混合，已改成這個格式）。主機或版號不確定就問使用者。
+  主機是 war 部署的主機群；版號是使用者告知的上線版號（`V` 後面沒有點，與下一節「資料庫異動申請」那張相同）；`V<版號>` 後面留一個空格再接 `]`。
+  不加上線時段（舊單有「中午」段、repo 大小寫混合，已改成這個格式）。主機或版號不確定就問使用者，不要自己推。
 - **start_date、due_date 必填**，兩個都填上線日（同下一節；例 #214379 都是 2026-11-04）。上線日不確定就問使用者。
 - **指派**：要是「IT資管處開發上線群組」（group id 265）。不是的話同一個 target 帶 `assigned_to_id: 265`（群組會收到通知，預覽時提醒使用者）。
 - plan：`{"targets":[{"key":<id>,"subject":"…","start_date":"<上線日>","due_date":"<上線日>"}]}`（需要時加 `assigned_to_id`）。
@@ -86,6 +94,7 @@ ITG026-140 的 #214379 是改好的樣子：
 
 ## DB 異動申請單（需求單的「DBA上線」issue，走 `mode-update.md`）
 
+**有 DB 異動才做**；沒有 DB 異動時「DBA上線」issue 不動。
 上線資料庫異動申請不另建 issue，改寫需求單原有的「DBA上線」issue（ITG026-140 的 #214381 是填好的樣子）：
 
 - **挑哪張**：「正式上線」里程碑底下、標題「DBA上線」的 issue（「SE上版程式」也用同一個指令找）：
@@ -94,8 +103,8 @@ ITG026-140 的 #214379 是改好的樣子：
   - 概述**沒有別人寫過**：空白可以用；有內容時用 `pj-axi issue get <id> --journals --details` 看概述是誰改的（改概述是欄位變更，只加 `--journals` 不會列出；建立時就寫好的概述不會出現在變更明細，看 issue 的 `author`），全部是自己寫的才能用。
   - 不符合的不要動；有別人寫過的、或一張都不符合時，回報使用者決定，不自己新建。
 - **subject**：`資料庫異動申請_<系統>_V<版號>`，例 `資料庫異動申請_Law-Remoting-QZ_V19.01`（`V` 後面沒有點）。
-  系統是重新打包上線的 webapp，不是改到的共用 jar；版號取該系統 `prod` 分支上這張單的版號 commit（只改 pom `<version>` 的那個），
-  不要拿 prod log 最新的版號（不一定單調）。系統或版號不確定就問使用者。
+  系統是重新打包上線的 webapp，不是改到的共用 jar；版號是使用者告知的上線版號（改這張時 prod 的版號 commit 通常還沒做，
+  prod log 的版號也不單調，不要自己推）。系統或版號不確定就問使用者。
 - **description**（整段取代原本的空白或自己先前寫的內容）：
   ```
   資料庫: @【db】
