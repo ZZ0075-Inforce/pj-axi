@@ -10,7 +10,7 @@
 - **位置**：需求單的「正式上線」里程碑底下（`pj-axi project milestones <需求單號>`，例：「里程碑08：正式上線(預計X/X上線)」）。
   issue 模式，`key` 是里程碑的 issue id，**一定要帶 `tracker_id: 5`**（任務）。找不到這個里程碑就問使用者要建在哪。
 - **subject**：`[PG]上線 checklist`；指派自己；`description` 用下面的範本填好。
-- 建之前先 `pj-axi issue list --project <需求單號> --status all` 看有沒有同名 issue，有就改它，不要再建一張。
+- 建之前先 `pj-axi issue list --project <需求單號> --status all --anyone` 看有沒有同名 issue，有就改它，不要再建一張。
 
 ## 範本（Textile）
 
@@ -33,7 +33,7 @@ h4. 1. 程式（只重上【要重新打包的系統】）
 * ☐ 【repo】：從 pre_prod 開 hotfix_【需求單號】，cherry-pick 【ot sha】、【ot sha】 → CP 【CP sha】
 * ☐ 【repo】：hotfix_【需求單號】 merge --no-ff 回 pre_prod（merge 後把 sha 補進上表）
 ** 【ot sha】：【這個 commit 改了什麼】
-* ☐ commit 一律用 git pj-commit 【需求單號】；push 由 PG 自己做
+* ☐ commit 一律帶公司表頭（hotfix 分支是 CP）；push 由 PG 自己做
 * ☐ 打包【系統】war 上線
 ** 打包前確認【系統】的本機測試專用設定檔沒有改動（git status 乾淨）
 * 影響範圍：【改了哪些共用模組、呼叫端在哪、哪些系統不用跟著重上】
