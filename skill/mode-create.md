@@ -8,6 +8,8 @@
 - **issue 模式**：使用者給 issue 編號（`#12345` 或純數字）→ 在該既有 issue 底下建子任務。
   - **建在里程碑底下**也走這個模式：使用者說「建在里程碑03 底下」時，先 `pj-axi project milestones <需求單號>` 查出里程碑的 issue id 當 `key`，並**一定要帶 `tracker_id`**（通常任務＝5）——不帶會沿用父 issue 的追蹤類型，里程碑底下會直接被擋。
 
+- **上線 checklist**：要建的是 `[PG]上線 checklist` 時，位置、subject 與概述照 `template-release-checklist.md` 的範本，不要自己排版。
+
 ## Step 1 — Parse input → plan
 
 從使用者輸入抽出兩件事：
