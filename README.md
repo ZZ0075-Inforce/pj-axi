@@ -72,6 +72,16 @@ pj-axi
 
 會顯示你是誰、未結案數、今天已登的工時。若出現 `no_api_key` 代表環境變數沒設好（Windows 記得重開終端機），`unauthorized` 代表 key 不對。
 
+### 更新與版本
+
+```
+pj-axi --version          # 目前的版號（讀 package.json）
+git pull                  # 在 clone 目錄內更新到最新
+git checkout v0.1.0       # 需要固定版本時切到某個 tag
+```
+
+每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版一起發；[Releases](https://github.com/ZZ0075-Inforce/pj-axi/releases) 只放版本說明，不附執行檔。回報問題時請附上 `pj-axi --version`。
+
 ## 使用方式
 
 ```
@@ -195,6 +205,12 @@ pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
 - **改 CLI 行為（新指令、旗標、工作流程）時，同一個 commit 一起改 `skill/`**。skill 只寫 CLI 管不到的工作規則，用法以 `pj-axi <指令> --help` 為準，不要抄進 skill。
 - 只能用可剝除的 TypeScript 語法（`erasableSyntaxOnly`：不用 enum、namespace、參數屬性），相對 import 一律帶 `.ts`。
 - TypeScript 版本與 SlimeKit 對齊（~5.8），core 會被 SlimeKit 的 tsc 當成自家原始碼檢查。
+
+### 發版
+
+1. 改 `package.json` 的 `version`，commit 並併回 `main`。
+2. 在該 commit 打 tag 並推上去：`git tag -a v<版號> -m "v<版號>"`、`git push origin v<版號>`。
+3. 建 Release（只附說明、不附執行檔）：`gh release create v<版號> --title v<版號> --notes-file <說明檔>`。
 
 ### 專案結構
 

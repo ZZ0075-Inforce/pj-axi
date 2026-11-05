@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pj-axi：LawPJ（Easy Redmine）給 AI 代理用的 CLI。遵循 https://axi.md/ 的十原則。
 
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Command } from "./command.ts";
@@ -50,9 +50,16 @@ function commandHelp(cmd: Command): Record<string, unknown> {
   return { command: cmd.name, summary: cmd.summary, usage: cmd.usage, flags, notes: cmd.notes ?? [] };
 }
 
+/** 版號以 package.json 為準（git tag v<版號> 與它對齊）。 */
+export function version(): string {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+  return pkg.version;
+}
+
 function globalHelp(): Record<string, unknown> {
   return {
     bin: "pj-axi",
+    version: version(),
     description: "LawPJ（Easy Redmine）查詢與寫入。寫入類指令預設只預覽，加 --apply 才寫。",
     auth: "環境變數 LAWPJ_API_KEY",
     commands: COMMANDS.map((c) => ({ command: c.name, summary: c.summary })),
@@ -70,6 +77,10 @@ export async function main(argv: string[], ctxFactory: () => Ctx = () => makeCtx
     }
     if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
       print(globalHelp(), ["pj-axi <指令> --help 看單一指令的用法與 plan 格式"]);
+      return EXIT_OK;
+    }
+    if (argv[0] === "--version" || argv[0] === "-V") {
+      print({ version: version() });
       return EXIT_OK;
     }
     const found = findCommand(argv);

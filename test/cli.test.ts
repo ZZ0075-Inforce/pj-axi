@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +33,17 @@ describe("cli", () => {
     cap.restore();
     expect(code).toBe(2);
     expect(cap.get()).toContain("code: usage");
+  });
+
+  it("--version 讀 package.json、不需要金鑰", async () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+    const cap = capture();
+    const code = await main(["--version"], () => {
+      throw new Error("不該建 client");
+    });
+    cap.restore();
+    expect(code).toBe(0);
+    expect(cap.get()).toContain(`version: ${pkg.version}`);
   });
 
   it("沒有金鑰 → exit 1 並附設定提示", async () => {
