@@ -124,6 +124,7 @@ export type UpdatePreview = {
     startDate?: string;
     dueDate?: string;
     estimatedHours?: number;
+    doneRatio?: number;
     description: string;
   };
   after: {
@@ -134,6 +135,7 @@ export type UpdatePreview = {
     startDate?: string;
     dueDate?: string;
     estimatedHours?: number;
+    doneRatio?: number;
     description?: string;
     /** description_append 會接到最下方的整段（含統一小標題）。 */
     descriptionAppend?: string;
@@ -205,6 +207,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
     if (t.fields.start_date) after.startDate = t.fields.start_date;
     if (t.fields.due_date) after.dueDate = t.fields.due_date;
     if (t.fields.estimated_hours !== undefined) after.estimatedHours = t.fields.estimated_hours;
+    if (t.fields.done_ratio !== undefined) after.doneRatio = t.fields.done_ratio;
     if (t.fields.description !== undefined) after.description = t.fields.description;
     if (t.fields.description_append !== undefined) after.descriptionAppend = appendBlock(login, t.fields.description_append);
     out.push({
@@ -220,6 +223,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
         startDate: issue.startDate,
         dueDate: issue.dueDate,
         estimatedHours: issue.estimatedHours,
+        doneRatio: issue.doneRatio,
         description: issue.description,
       },
       after,

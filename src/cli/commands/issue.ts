@@ -299,6 +299,7 @@ export const issueUpdate: Command = {
         start: p.after.startDate ? `${p.before.startDate ?? "（無）"} → ${p.after.startDate}` : undefined,
         due: p.after.dueDate ? `${p.before.dueDate ?? "（無）"} → ${p.after.dueDate}` : undefined,
         estimated: p.after.estimatedHours !== undefined ? `${p.before.estimatedHours ?? "（無）"} → ${p.after.estimatedHours}` : undefined,
+        done: p.after.doneRatio !== undefined ? `${p.before.doneRatio ?? "（無）"} → ${p.after.doneRatio}` : undefined,
       }),
     );
     // 概述：整段取代列前後全文；附加列原文與要接上的那段（表格欄位放不下多行文字）

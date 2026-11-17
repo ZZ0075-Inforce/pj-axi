@@ -356,6 +356,24 @@ describe("update", () => {
   });
 });
 
+describe("done_ratio", () => {
+  it("預覽顯示前後完成百分比；超出 0～100 在驗證擋下", async () => {
+    expect(validateUpdatePlan({ targets: [{ key: 7, done_ratio: "50" }] }).targets[0]!.fields).toEqual({ done_ratio: 50 });
+    expect(() => validateUpdatePlan({ targets: [{ key: 7, done_ratio: 101 }] })).toThrow(/done_ratio/);
+    const { fetch } = fakeFetch({
+      "GET /issue_statuses.json": { body: { issue_statuses: [] } },
+      "GET /issues/7.json": {
+        body: {
+          issue: { id: 7, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" }, done_ratio: 20 },
+        },
+      },
+    });
+    const [p] = await previewUpdates(createClient({ apiKey: "k", fetch }), [{ key: 7, fields: { done_ratio: 60 } }]);
+    expect(p!.before.doneRatio).toBe(20);
+    expect(p!.after.doneRatio).toBe(60);
+  });
+});
+
 describe("優先級", () => {
   const priorities = {
     body: {
