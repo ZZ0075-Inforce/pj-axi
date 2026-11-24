@@ -116,6 +116,21 @@ describe("tree（建立 issue）", () => {
     expect(p.warnings[0]).toContain("start_date");
   });
 
+  it("requirement 模式也接受純數字 project_id，亂打的 key 仍擋", async () => {
+    const p = validateCreatePlan({ mode: "requirement", key: 12961, tracker_id: 5, tree: [{ subject: "a" }] });
+    expect(p.key).toBe("12961");
+    expect(() => validateCreatePlan({ mode: "requirement", key: "abc", tracker_id: 5, tree: [{ subject: "a" }] })).toThrow(/project_id/);
+    const { fetch, calls } = fakeFetch({
+      "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+      "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
+      "GET /projects/12961.json": { body: { project: { id: 12961, name: "0.2026無專案工時或遠距工作期間無專案回報區" } } },
+    });
+    const target = await resolveCreateTarget(createClient({ apiKey: "k", fetch }), p);
+    expect(target.projectId).toBe(12961);
+    expect(target.projectName).toContain("無專案");
+    expect(calls.some((c) => c.path.includes("/projects.json"))).toBe(false);
+  });
+
   it("起始日晚於結束日直接擋", () => {
     expect(() =>
       validateCreatePlan({ mode: "issue", key: 1, tree: [{ subject: "a", start_date: "2026-07-05", due_date: "2026-07-01" }] }),

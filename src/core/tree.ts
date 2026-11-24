@@ -76,8 +76,8 @@ export function validateCreatePlan(plan: unknown): ValidCreatePlan {
   }
   const key = p.key;
   if (key === undefined || key === null || key === "") throw new LawpjError("invalid_input", "plan.key 缺少（需求單號或 issue 編號）");
-  if (mode === "requirement" && !isRequirementCode(String(key))) {
-    throw new LawpjError("invalid_input", `requirement 模式的 key 要是需求單號 ITX###-###：${String(key)}`);
+  if (mode === "requirement" && !isRequirementCode(String(key)) && !/^\d+$/.test(String(key).trim())) {
+    throw new LawpjError("invalid_input", `requirement 模式的 key 要是需求單號 ITX###-### 或純數字 project_id：${String(key)}`);
   }
   if (mode === "issue" && !/^#?\d+$/.test(String(key).trim())) {
     throw new LawpjError("invalid_input", `issue 模式的 key 要是 issue 編號：${String(key)}`);
@@ -95,7 +95,7 @@ export function validateCreatePlan(plan: unknown): ValidCreatePlan {
   }
   return {
     mode,
-    key: mode === "issue" ? Number(String(key).replace("#", "")) : String(key).toUpperCase(),
+    key: mode === "issue" ? Number(String(key).replace("#", "")) : String(key).trim().toUpperCase(),
     trackerId,
     tree,
     nodeCount: countNodes(tree),
@@ -132,6 +132,17 @@ async function resolvePriorityNames(client: Client, tree: ValidNode[]): Promise<
   return { priorityNames: Object.fromEntries([...used].map((id) => [id, findPriority(all, id).name])) };
 }
 
+/** 純數字 project_id（沒有需求單號的專案）→ 專案名；查無就丟 not_found。 */
+async function getProjectById(client: Client, id: number): Promise<{ id: number; name: string }> {
+  try {
+    const data = await client.get<{ project?: { id: number; name: string } }>(`/projects/${id}.json`, undefined, { setFilter: false });
+    if (data.project) return { id: data.project.id, name: data.project.name };
+  } catch (e) {
+    if (e instanceof LawpjError && e.code !== "not_found") throw e;
+  }
+  throw new LawpjError("not_found", `查無專案 ${id}`, { hint: "id 打錯，或你沒有該專案的權限。" });
+}
+
 /** 解析目標（查專案／父 issue／追蹤類型），不建立任何東西。 */
 export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan): Promise<CreateTarget> {
   const me = await currentUser(client);
@@ -143,7 +154,10 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     return t.name;
   };
   if (plan.mode === "requirement") {
-    const p = await resolveProject(client, String(plan.key));
+    const k = String(plan.key);
+    const p = /^\d+$/.test(k)
+      ? await getProjectById(client, Number(k))
+      : await resolveProject(client, k);
     const trackerId = plan.trackerId!;
     return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id, ...priority };
   }
