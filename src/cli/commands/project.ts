@@ -11,11 +11,11 @@ import {
   listMilestones,
   listProjectDocuments,
   parseIssueId,
-  planUpload,
+  planUploads,
   projectHoursByIssue,
   projectHoursReport,
   resolveProject,
-  uploadToIssue,
+  uploadManyToIssue,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, FULL_OPTION, intArg, needPositional, str } from "../command.ts";
 import { compact, print, truncate, UsageError } from "../output.ts";
@@ -171,7 +171,7 @@ export const hours: Command = {
 export const upload: Command = {
   name: "upload",
   summary: "把檔案上傳成 issue 附件，可附一則討論或附加到概述最下方（預設只預覽，--apply 才寫入）",
-  usage: "pj-axi upload <issue> <檔案> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply] [--full]",
+  usage: "pj-axi upload <issue> <檔案...> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply] [--full]",
   options: {
     to: { type: "string" },
     notes: { type: "string" },
@@ -183,26 +183,31 @@ export const upload: Command = {
   notes: [
     "--to notes（預設）：有文字時另開一則討論、圖片以 !檔名! 嵌在末尾；沒文字就只掛附件。討論收不回。",
     "--to description：在概述最下方附加「h4. ▼ 截圖補充 日期 login」補充段（文字選填＋嵌圖），不動原有內容、不送討論；寫完會讀回確認原文保留。",
+    "可一次給多個檔案：共用同一個小標題（description）或同一則討論（notes），一次 PUT＝一筆變更紀錄；--name 只能搭配單一檔案、最終檔名不可重複。",
     "附件會通知關係人。",
   ],
   async run(ctx, v, pos) {
     const id = parseIssueId(needPositional(pos, 0, "issue 編號", this.usage));
-    const file = needPositional(pos, 1, "檔案路徑", this.usage);
+    needPositional(pos, 1, "檔案路徑", this.usage);
+    const paths = pos.slice(1);
     const notesFile = str(v["notes-file"]);
     const notes = notesFile ? readFileSync(notesFile, "utf8") : str(v.notes);
-    const bytes = new Uint8Array(readFileSync(file));
+    const nameOpt = str(v.name);
+    if (nameOpt && paths.length > 1) throw new UsageError("--name 只能搭配單一檔案", [this.usage]);
+    const bytes = paths.map((p) => new Uint8Array(readFileSync(p)));
     const to = str(v.to) ?? "notes";
     if (to !== "notes" && to !== "description") throw new UsageError(`--to 要是 notes 或 description：${to}`, [this.usage]);
     const c = ctx();
     const issue = await getIssue(c.client, id);
-    const name = str(v.name) ?? basename(file);
+    const names = paths.map((p) => nameOpt ?? basename(p));
     const plan =
       to === "description"
-        ? planUpload(name, notes, { target: "description", login: (await c.me()).login })
-        : planUpload(name, notes);
-    const fileInfo = { filename: plan.filename, contentType: plan.contentType, bytes: bytes.length };
+        ? planUploads(names, notes, { target: "description", login: (await c.me()).login })
+        : planUploads(names, notes);
+    const fileInfos = plan.files.map((f, i) => ({ filename: f.filename, contentType: f.contentType, bytes: bytes[i]!.length }));
+    const fileOut = fileInfos.length === 1 ? { file: fileInfos[0] } : { files: fileInfos };
     if (!bool(v.apply)) {
-      const body: Record<string, unknown> = { mode: "preview", target: plan.target, issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`, file: fileInfo };
+      const body: Record<string, unknown> = { mode: "preview", target: plan.target, issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`, ...fileOut };
       if (plan.target === "description") {
         body.descriptionBlock = plan.descriptionBlock;
         body.originalDescription = issue.description ? truncate(issue.description, 200, bool(v.full)) : "（空白）";
@@ -213,8 +218,8 @@ export const upload: Command = {
       print(body, ["確認無誤後同一指令加 --apply 才會上傳"]);
       return;
     }
-    const r = await uploadToIssue(c.client, id, bytes, plan);
-    const done: Record<string, unknown> = { mode: "applied", target: r.target, issue: issue.url, uploaded: r.filename };
+    const r = await uploadManyToIssue(c.client, id, bytes, plan);
+    const done: Record<string, unknown> = { mode: "applied", target: r.target, issue: issue.url, uploaded: r.files.map((f) => f.filename).join("、") };
     if (r.target === "description") done.description = "已附加並讀回確認原文保留";
     else done.notes = r.notes ?? "（無）";
     print(done, [`讀回確認：pj-axi issue get ${id} --full --attachments`]);

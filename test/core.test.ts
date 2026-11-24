@@ -19,6 +19,8 @@ import {
   parseDocumentsFeed,
   parseIssueId,
   planUpload,
+  planUploads,
+  uploadManyToIssue,
   resolveProject,
   safeFilename,
   toLocal,
@@ -535,6 +537,30 @@ describe("uploads", () => {
       expect(Object.keys(put.issue).sort()).toEqual(["description", "uploads"]);
       expect(String(put.issue.description).startsWith(original + "\r\n\r\nh4. ▼ 2026-09-23 u\r\n\r\n!a.png!")).toBe(true);
       expect(calls.filter((c) => c.method === "GET").length).toBe(2);
+    });
+
+    it("多檔：共用一個小標、一次 PUT 帶全部 uploads；notes 模式同理；檔名重複擋下", async () => {
+      expect(() => planUploads(["a.png", "a.png"], undefined, { target: "description", login: "u" })).toThrow(/檔名重複/);
+      const n = planUploads(["a.png", "b.pdf", "c.png"], "看這裡");
+      expect(n.notes).toBe("看這裡\n\n!a.png!\n!c.png!");
+      const plan = planUploads(["a.png", "b.png"], undefined, { target: "description", login: "u", date: "2026-09-23" });
+      expect(plan.descriptionBlock).toBe("h4. ▼ 2026-09-23 u\r\n\r\n!a.png!\r\n!b.png!");
+      let stored = original;
+      let tok = 0;
+      const { fetch, calls } = fakeFetch({
+        "POST /uploads.json": () => ({ status: 201, body: { upload: { token: `t${++tok}` } } }),
+        "GET /issues/5.json": () => issueBody(stored),
+        "PUT /issues/5.json": (call) => {
+          stored = (JSON.parse(String(call.init.body)) as { issue: { description: string } }).issue.description;
+          return { status: 204 };
+        },
+      });
+      await uploadManyToIssue(createClient({ apiKey: "k", fetch }), 5, [new Uint8Array([1]), new Uint8Array([2])], plan);
+      const puts = calls.filter((c) => c.method === "PUT");
+      expect(puts.length).toBe(1);
+      const put = JSON.parse(String(puts[0]!.init.body)) as { issue: { uploads: { token: string }[]; description: string } };
+      expect(put.issue.uploads.map((u) => u.token)).toEqual(["t1", "t2"]);
+      expect(stored.match(/h4\. ▼/g)?.length).toBe(1);
     });
 
     it("讀回與預期不符 → 丟 http_error 並附原文／預期／實際", async () => {

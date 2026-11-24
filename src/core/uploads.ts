@@ -75,9 +75,10 @@ export async function attachToIssue(
  * 截圖的概述補充段（純函式）：統一小標題（`buildAppendBlock`）＋選填文字＋附件參照。
  * 圖片用 `!檔名!` 嵌圖、其他檔用 `attachment:檔名` 連結。同名附件以最新一個解析。
  */
-export function buildDescriptionBlock(o: { date: string; login: string; text?: string; filename: string }): string {
-  const ref = guessContentType(o.filename).startsWith("image/") ? `!${o.filename}!` : `attachment:${o.filename}`;
-  return buildAppendBlock({ date: o.date, login: o.login, parts: [o.text, ref] });
+export function buildDescriptionBlock(o: { date: string; login: string; text?: string; filename?: string; filenames?: string[] }): string {
+  const names = o.filenames ?? (o.filename ? [o.filename] : []);
+  const refs = names.map((f) => (guessContentType(f).startsWith("image/") ? `!${f}!` : `attachment:${f}`));
+  return buildAppendBlock({ date: o.date, login: o.login, parts: [o.text, ...refs] });
 }
 
 export type UploadTarget = "notes" | "description";
@@ -130,6 +131,61 @@ export async function uploadToIssue(client: Client, issueId: number, bytes: Uint
   if (!plan.descriptionBlock) throw new LawpjError("invalid_input", "description 模式缺少 descriptionBlock（請用 planUpload 產生）");
   await appendDescription(client, issueId, plan.descriptionBlock, {
     uploads: [{ token: token.token, filename: token.filename, content_type: token.contentType }],
+  });
+  return plan;
+}
+
+export type MultiUploadPlan = {
+  files: { filename: string; contentType: string }[];
+  target: UploadTarget;
+  /** notes 模式要送的討論（有文字才送；圖片以 `!檔名!` 逐行嵌在末尾）。 */
+  notes?: string;
+  /** description 模式：多個檔共用一個小標題的補充段。 */
+  descriptionBlock?: string;
+};
+
+/**
+ * 多檔版 `planUpload`：一次上傳多個檔，共用同一個小標題（description）或同一則討論（notes），
+ * 全部在一次 PUT 完成＝一筆變更紀錄。最終檔名重複會讓 `!檔名!` 指到同一張，所以直接擋。
+ */
+export function planUploads(
+  filenames: string[],
+  notes?: string,
+  opts: { target?: UploadTarget; date?: string; login?: string } = {},
+): MultiUploadPlan {
+  if (filenames.length === 0) throw new LawpjError("invalid_input", "至少要給一個檔案");
+  const files = filenames.map((f) => {
+    const filename = safeFilename(f);
+    return { filename, contentType: guessContentType(filename) };
+  });
+  const dup = files.find((f, i) => files.findIndex((g) => g.filename === f.filename) !== i);
+  if (dup) throw new LawpjError("invalid_input", `檔名重複：${dup.filename}（嵌圖用檔名辨認，請先改名）`);
+  if (opts.target !== "description") {
+    const text = (notes ?? "").trim();
+    const refs = files.filter((f) => f.contentType.startsWith("image/")).map((f) => `!${f.filename}!`);
+    return { files, target: "notes", notes: text ? [text, "", ...refs].join("\n").trimEnd() : undefined };
+  }
+  const login = (opts.login ?? "").trim();
+  if (!login) throw new LawpjError("invalid_input", "附加到概述要給 login（補充段標題會署名）");
+  const descriptionBlock = buildDescriptionBlock({ date: opts.date ?? todayLocal(), login, text: notes, filenames: files.map((f) => f.filename) });
+  return { files, target: "description", descriptionBlock };
+}
+
+/** 依 `planUploads` 上傳全部檔案，再用一次 PUT 掛上（description 模式沿用 `appendDescription` 的讀回核對）。`bytes` 順序同 plan.files。 */
+export async function uploadManyToIssue(client: Client, issueId: number, bytes: Uint8Array[], plan: MultiUploadPlan): Promise<MultiUploadPlan> {
+  if (bytes.length !== plan.files.length) throw new LawpjError("invalid_input", "檔案內容數量與 plan 不符");
+  const tokens: UploadToken[] = [];
+  for (let i = 0; i < bytes.length; i++) {
+    const up = await uploadBytes(client, bytes[i]!, plan.files[i]!.filename);
+    tokens.push({ ...up, contentType: plan.files[i]!.contentType });
+  }
+  if (plan.target !== "description") {
+    await attachToIssue(client, issueId, tokens, plan.notes);
+    return plan;
+  }
+  if (!plan.descriptionBlock) throw new LawpjError("invalid_input", "description 模式缺少 descriptionBlock（請用 planUploads 產生）");
+  await appendDescription(client, issueId, plan.descriptionBlock, {
+    uploads: tokens.map((t) => ({ token: t.token, filename: t.filename, content_type: t.contentType })),
   });
   return plan;
 }
