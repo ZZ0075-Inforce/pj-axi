@@ -204,7 +204,7 @@ export const issueSearch: Command = {
   },
 };
 
-function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}, depth = 0, out: Record<string, unknown>[] = []) {
+function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}, full = false, depth = 0, out: Record<string, unknown>[] = []) {
   for (const n of nodes) {
     out.push(
       compact({
@@ -215,10 +215,10 @@ function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}
         due: n.fields.due_date,
         assignee: n.fields.assigned_to_id,
         priority: n.fields.priority_id !== undefined ? `${priorityNames[n.fields.priority_id] ?? ""} (${n.fields.priority_id})` : undefined,
-        description: n.fields.description ? truncate(n.fields.description, 60, false) : undefined,
+        description: n.fields.description ? truncate(n.fields.description, 60, full) : undefined,
       }),
     );
-    treeRows(n.children, priorityNames, depth + 1, out);
+    treeRows(n.children, priorityNames, full, depth + 1, out);
   }
   return out;
 }
@@ -234,8 +234,8 @@ function resultRows(rs: CreateResult[], depth = 0, out: Record<string, unknown>[
 export const issueCreate: Command = {
   name: "issue create",
   summary: "依 plan 建立 issue tree（預設只預覽，--apply 才寫入；issue 刪不掉）",
-  usage: "pj-axi issue create --plan <plan.json|-> [--apply]",
-  options: { plan: { type: "string" }, ...APPLY_OPTION },
+  usage: "pj-axi issue create --plan <plan.json|-> [--apply] [--full]",
+  options: { plan: { type: "string" }, ...APPLY_OPTION, ...FULL_OPTION },
   notes: [
     'plan：{"mode":"requirement","key":"ITG025-139","tracker_id":5,"tree":[{"subject":"父","estimated_hours":4,"start_date":"2026-07-01","due_date":"2026-07-05","description":"…","children":[{"subject":"子"}]}]}',
     "建在里程碑底下：mode issue、key 用里程碑 id（pj-axi project milestones <需求單號> 查），並指定 tracker_id（不指定會沿用父 issue 的，里程碑底下會擋）。",
@@ -256,7 +256,7 @@ export const issueCreate: Command = {
     });
     if (!bool(v.apply)) {
       print(
-        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree: treeRows(plan.tree, target.priorityNames), warnings: plan.warnings },
+        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree: treeRows(plan.tree, target.priorityNames, bool(v.full)), warnings: plan.warnings },
         ["確認無誤後同一指令加 --apply 才會建立（建了刪不掉）"],
       );
       return;

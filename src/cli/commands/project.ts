@@ -17,7 +17,7 @@ import {
   resolveProject,
   uploadToIssue,
 } from "../../core/index.ts";
-import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
+import { APPLY_OPTION, bool, type Command, dateArg, FULL_OPTION, intArg, needPositional, str } from "../command.ts";
 import { compact, print, truncate, UsageError } from "../output.ts";
 
 export const projectResolve: Command = {
@@ -171,13 +171,14 @@ export const hours: Command = {
 export const upload: Command = {
   name: "upload",
   summary: "把檔案上傳成 issue 附件，可附一則討論或附加到概述最下方（預設只預覽，--apply 才寫入）",
-  usage: "pj-axi upload <issue> <檔案> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply]",
+  usage: "pj-axi upload <issue> <檔案> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply] [--full]",
   options: {
     to: { type: "string" },
     notes: { type: "string" },
     "notes-file": { type: "string" },
     name: { type: "string" },
     ...APPLY_OPTION,
+    ...FULL_OPTION,
   },
   notes: [
     "--to notes（預設）：有文字時另開一則討論、圖片以 !檔名! 嵌在末尾；沒文字就只掛附件。討論收不回。",
@@ -204,7 +205,7 @@ export const upload: Command = {
       const body: Record<string, unknown> = { mode: "preview", target: plan.target, issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`, file: fileInfo };
       if (plan.target === "description") {
         body.descriptionBlock = plan.descriptionBlock;
-        body.originalDescription = issue.description ? truncate(issue.description, 200, false) : "（空白）";
+        body.originalDescription = issue.description ? truncate(issue.description, 200, bool(v.full)) : "（空白）";
         body.effect = "補充段接在原概述最下方（中間空一行），原文不動；不送討論";
       } else {
         body.notes = plan.notes ?? "（不附討論，只掛附件）";
