@@ -42,6 +42,10 @@ describe("client", () => {
 
   it("錯誤訊息：errors 陣列優先、HTML 不整頁倒出來", () => {
     expect(extractErrorMessage(422, JSON.stringify({ errors: ["a", "b"] }))).toBe("a；b");
+    // Easy Gantt 的 errors 項目是物件：不可變成 [object Object]
+    expect(extractErrorMessage(422, JSON.stringify({ errors: [{ issue_id: 1, msg: "x" }, "b"] }))).toBe(
+      '{"issue_id":1,"msg":"x"}；b',
+    );
     expect(extractErrorMessage(500, "<!DOCTYPE html><html>…")).toContain("HTML");
   });
 

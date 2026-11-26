@@ -91,6 +91,18 @@ export function buildQuery(query: Query | undefined): string {
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
+/** errors 陣列的一項轉成文字：字串原樣，其他（Easy Gantt 會回物件）整個 JSON 化，不猜欄位名。 */
+function errorItemText(item: unknown): string {
+  if (typeof item === "string") return item;
+  try {
+    const json = JSON.stringify(item);
+    if (json !== undefined) return json.length > 300 ? `${json.slice(0, 300)}…` : json;
+  } catch {
+    // 循環參照之類，落到下面
+  }
+  return String(item);
+}
+
 /** 從 Redmine 的錯誤回應抽出可讀訊息（`{"errors":[...]}` 優先，其次原文前 200 字）。 */
 export function extractErrorMessage(status: number, body: string): string {
   const trimmed = body.trim();
@@ -98,7 +110,7 @@ export function extractErrorMessage(status: number, body: string): string {
     try {
       const data = JSON.parse(trimmed) as { errors?: unknown };
       if (Array.isArray(data.errors) && data.errors.length > 0) {
-        return data.errors.map(String).join("；");
+        return data.errors.map(errorItemText).join("；");
       }
     } catch {
       // 不是合法 JSON，落到下面
@@ -110,20 +122,27 @@ export function extractErrorMessage(status: number, body: string): string {
 
 function errorFor(method: string, path: string, status: number, body: string): LawpjError {
   const msg = `${method} ${path} 失敗：${extractErrorMessage(status, body)}`;
+  // 原始回應留在 details（截 2000 字），訊息格式化漏掉的細節還查得到
+  const details = body.length > 2000 ? `${body.slice(0, 2000)}…` : body;
   if (status === 401) {
-    return new LawpjError("unauthorized", msg, { status, hint: `API key 無效或過期。${API_KEY_HINT}` });
+    return new LawpjError("unauthorized", msg, { status, details, hint: `API key 無效或過期。${API_KEY_HINT}` });
   }
   if (status === 403) {
-    return new LawpjError("forbidden", msg, { status, hint: "你的帳號沒有這個操作的權限（或該資源不允許此動作）。" });
+    return new LawpjError("forbidden", msg, {
+      status,
+      details,
+      hint: "你的帳號沒有這個操作的權限（或該資源不允許此動作）。",
+    });
   }
-  if (status === 404) return new LawpjError("not_found", msg, { status });
+  if (status === 404) return new LawpjError("not_found", msg, { status, details });
   if (status === 422) {
     return new LawpjError("validation", msg, {
       status,
+      details,
       hint: "LawPJ 拒絕了這筆資料（欄位不合法、workflow 不允許此狀態轉換、或指派對象不是專案成員）。",
     });
   }
-  return new LawpjError("http_error", msg, { status });
+  return new LawpjError("http_error", msg, { status, details });
 }
 
 export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?: string }): Client {
