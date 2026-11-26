@@ -8,6 +8,7 @@ import {
   getGantt,
   getIssue,
   getTimeEntry,
+  issuesMissingEstimate,
   latestTimeEntryByIssue,
   LawpjError,
   listActivity,
@@ -20,6 +21,7 @@ import {
   listTimeActivities,
   listTimeEntries,
   listTrackers,
+  missingEstimateMessage,
   parseIssueId,
   planDiff,
   todayLocal,
@@ -303,6 +305,8 @@ export const ganttSet: Command = {
       print({ mode: "preview", message: "沒有任何變更" });
       return;
     }
+    const noEstimate = issuesMissingEstimate(issues, edits, window);
+    if (noEstimate.length) throw new LawpjError("invalid_input", missingEstimateMessage(noEstimate));
     if (!bool(v.apply)) {
       print({ mode: "preview", ...out }, ["確認後同一指令加 --apply 才會寫入"]);
       return;

@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { allocationWrites, applyPlan, createClient, dailyTotals, type GanttIssue, planDiff, workdays } from "../src/core/index.ts";
+import {
+  allocationWrites,
+  applyPlan,
+  createClient,
+  dailyTotals,
+  type GanttIssue,
+  issuesMissingEstimate,
+  missingEstimateMessage,
+  planDiff,
+  workdays,
+} from "../src/core/index.ts";
 import { fakeFetch } from "./fake-fetch.ts";
 
 const issue = (id: number, over: Partial<GanttIssue> = {}): GanttIssue => ({
   id,
   name: `i${id}`,
   projectId: 1,
+  estimatedHours: 40,
   spentHours: 0,
   closed: false,
   resources: {},
@@ -66,6 +77,27 @@ describe("allocationWrites（伺服器整包取代，所以要送整包）", () 
       { issueId: 1, userId: 651, date: "2026-09-25", hours: 1.5, custom: false },
       { issueId: 1, userId: 651, date: "2026-09-29", hours: 1, custom: true },
     ]);
+  });
+});
+
+describe("issuesMissingEstimate（Easy Gantt 不讓沒預估的單排時數）", () => {
+  it("只挑會排到 > 0 時數、預估沒填或為 0 的 issue；清成全 0 的不算", () => {
+    const noEst = issue(3, { estimatedHours: undefined });
+    const zeroEst = issue(2, { estimatedHours: 0 });
+    const ok = issue(1);
+    const cleared = issue(4, { estimatedHours: undefined, resources: { "2026-09-24": { hours: 1, custom: true } } });
+    const got = issuesMissingEstimate(
+      [ok, zeroEst, noEst, cleared],
+      [
+        { issueId: 1, date: "2026-09-24", hours: 2 },
+        { issueId: 3, date: "2026-09-24", hours: 1 },
+        { issueId: 2, date: "2026-09-25", hours: 1 },
+        { issueId: 4, date: "2026-09-24", hours: 0 },
+      ],
+      window,
+    );
+    expect(got.map((i) => i.id)).toEqual([2, 3]);
+    expect(missingEstimateMessage(got)).toMatch(/^#2 i2、#3 i3 沒填預估工時/);
   });
 });
 
@@ -142,6 +174,20 @@ describe("applyPlan（先改起訖、再寫分配）", () => {
     });
     expect(calls).toEqual([]);
     expect(r).toEqual({ diff: { allocations: [], dates: [] }, dateResults: [], skippedIssueIds: [], allocationsWritten: 0 });
+  });
+
+  it("要排時數的 issue 沒填預估 → invalid_input、訊息叫人先填預估，連起訖都不改", async () => {
+    const { fetch, calls } = fakeFetch({});
+    const noEst = issue(219713, { name: "沒預估", estimatedHours: undefined, startDate: "2026-09-01", dueDate: "2026-09-30" });
+    await expect(
+      applyPlan(createClient({ apiKey: "x", fetch }), {
+        issues: [noEst, other],
+        edits: [{ issueId: 219713, date: "2026-09-25", hours: 6.5 }, ...edits.slice(1)],
+        window,
+        userId: 651,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("#219713 沒預估 沒填預估工時") });
+    expect(calls).toEqual([]);
   });
 
   it("編輯到不在 issues 裡的 issue → invalid_input，不打 API", async () => {

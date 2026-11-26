@@ -19,12 +19,15 @@
 | `issue create` 帶 `priority_id`（2026-09-24） | 在 #214808 底下建 #214866、`priority_id: 3`，讀回「高-五日內處理」。測完改「已撤銷」 |
 | `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
 
-甘特寫入的兩個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`）：
+甘特寫入的三個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`／`issuesMissingEstimate`）：
 
 1. **欄位是 `issue_id`，不是 `id`**。送錯鍵名伺服器照樣回 200、靜默忽略。
 2. **每張有送到的 issue 是整包取代**：只送改過的日子，其他日子（包括 allocator 自動攤的）會被刪掉。
    所以要送該 issue 在窗內的完整分配。另外改起訖日會觸發 allocator 重攤非手動的日子，
    所以流程是「先改起訖、再送整包分配」，封在 core 的 `applyPlan`（`src/core/gantt.ts`）：起訖改失敗的那張不寫分配，其他張照寫。
+3. **沒填預估工時的 issue 不能排時數**（2026-11-27 #219713）：整包回 422，`errors` 是物件陣列，
+   每筆 `{issue_id, user_id, hours, date, custom, reason: "預估的小時數無效"}`（同一包裡其他 issue 有沒有寫進去沒確認）。
+   `applyPlan` 在改起訖之前就擋（`issuesMissingEstimate`）。排的總時數超過預估會不會也被擋還沒實測。
 
 建出來的 issue 刪不掉：再建測試單前先問使用者，建完改成已關閉類狀態並讀回確認。
 

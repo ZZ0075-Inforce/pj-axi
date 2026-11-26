@@ -102,6 +102,28 @@ export function allocationWrites(
   return out;
 }
 
+/**
+ * 這次寫回會排到時數（> 0）、但**沒填預估工時**的 issue（依 id 排序）。
+ *
+ * Easy Gantt 不讓沒預估的 issue 有分配：整包回 422，每筆的 reason 是「預估的小時數無效」
+ * （2026-11-27 #219713 實測）。所以寫回前先擋。
+ * 只看「有沒有填」，不檢查排的總時數有沒有超過預估——那條規則沒實測過，不猜。
+ */
+export function issuesMissingEstimate(issues: GanttIssue[], edits: CellEdit[], window: string[]): GanttIssue[] {
+  const byId = new Map(issues.map((i) => [i.id, i]));
+  const ids = new Set(allocationWrites(issues, edits, window, 0).filter((w) => w.hours > 0).map((w) => w.issueId));
+  return [...ids]
+    .map((id) => byId.get(id))
+    .filter((i): i is GanttIssue => i !== undefined && !(i.estimatedHours !== undefined && i.estimatedHours > 0))
+    .sort((a, b) => a.id - b.id);
+}
+
+/** 給畫面與錯誤訊息用：「#219713 標題、#… 沒填預估工時…」。 */
+export function missingEstimateMessage(missing: GanttIssue[]): string {
+  const list = missing.map((i) => `#${i.id} ${i.name}`).join("、");
+  return `${list} 沒填預估工時，LawPJ 不讓沒預估的單排時數。請先到 LawPJ 填預估工時（至少涵蓋要排的時數），再重新整理後寫回`;
+}
+
 /** 每天的合計（含編輯），給容量檢查用。 */
 export function dailyTotals(issues: GanttIssue[], edits: CellEdit[], window: string[]): Record<string, number> {
   const edited = new Map<string, number>();

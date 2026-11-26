@@ -5,7 +5,14 @@
 
 import { type Client, LawpjError } from "./client.ts";
 import { isDate } from "./dates.ts";
-import { allocationWrites, type CellEdit, type PlanDiff, planDiff } from "./planner.ts";
+import {
+  allocationWrites,
+  type CellEdit,
+  issuesMissingEstimate,
+  missingEstimateMessage,
+  type PlanDiff,
+  planDiff,
+} from "./planner.ts";
 
 export type Allocation = { hours: number; custom: boolean };
 
@@ -118,6 +125,7 @@ export type ApplyPlanResult = {
  * 把兩週排程的編輯寫回 LawPJ：`planDiff` → 逐張改起訖 → `setAllocations(allocationWrites(...))`。
  * 先改起訖再寫分配：分配落在舊起訖之外可能被系統重攤或擋下，所以**起訖改失敗的那張不寫分配**，其他張照寫。
  * 沒有任何變更時不打 API。`edits` 的 issue 必須都在 `issues`（通常是 `getGantt` 的結果）裡，否則丟 `invalid_input`。
+ * 要排時數的 issue 沒填預估工時也丟 `invalid_input`、不打任何 API（見 `issuesMissingEstimate`）。
  * 分配那一個請求失敗時照常丟錯（起訖可能已改，重讀 `getGantt` 看現況）。
  */
 export async function applyPlan(
@@ -133,6 +141,9 @@ export async function applyPlan(
   if (diff.allocations.length === 0 && diff.dates.length === 0) {
     return { diff, dateResults: [], skippedIssueIds: [], allocationsWritten: 0 };
   }
+  // 沒預估的單會讓整包分配被 422 擋下；要在改起訖之前擋，不然起訖改了、分配沒寫
+  const noEstimate = issuesMissingEstimate(issues, edits, window);
+  if (noEstimate.length) throw new LawpjError("invalid_input", missingEstimateMessage(noEstimate));
   const dateResults: DateResult[] = [];
   for (const d of diff.dates) {
     const issue: Record<string, string> = {};

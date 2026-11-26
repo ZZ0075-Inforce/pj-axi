@@ -139,7 +139,8 @@ function errorFor(method: string, path: string, status: number, body: string): L
     return new LawpjError("validation", msg, {
       status,
       details,
-      hint: "LawPJ 拒絕了這筆資料（欄位不合法、workflow 不允許此狀態轉換、或指派對象不是專案成員）。",
+      // 只說「被拒」，原因交給前面 LawPJ 回的訊息——之前列舉幾種猜測，結果真正原因（沒填預估）不在其中
+      hint: "LawPJ 拒絕了這筆資料，原因見前面 LawPJ 回的訊息（reason 欄）。",
     });
   }
   return new LawpjError("http_error", msg, { status, details });
