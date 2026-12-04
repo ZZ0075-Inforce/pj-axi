@@ -189,7 +189,7 @@ New-Item -ItemType Junction -Path <inforce plugin 的 skills 目錄>\pj-axi -Tar
 
 ## 被其他專案引用
 
-SlimeKit 以 `link:../pj-axi` 直接引用本 repo 的 `src/core/`（TypeScript 原始碼，不經 build），所以兩個 repo 需放在同一層目錄；放置方式見 SlimeKit 的 README。
+公司內部專案 SlimeKit 以 `link:../pj-axi` 直接引用本 repo 的 `src/core/`（TypeScript 原始碼，不經 build），所以兩個 repo 需放在同一層目錄（對外使用者可忽略這段）。
 
 因此 core（`src/core/`）**不可依賴 Node 或 DOM**，`tsconfig.json` 以 `types: []` 守住；CLI 專屬程式放在 `src/cli/`。
 
@@ -201,7 +201,7 @@ pnpm test         # vitest
 pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
 ```
 
-- **改 core 的 export 名稱或型別形狀前**，先查 SlimeKit 實際用了哪些：`grep -rn "@inforce/pj-axi" ../SlimeKit/src`。新增 export 不受影響。
+- **改 core 的 export 名稱或型別形狀前**，先查下游（如與本 repo 同層的 SlimeKit）實際用了哪些：`grep -rn "@inforce/pj-axi" <下游 repo>/src`。新增 export 不受影響。
 - **改 CLI 行為（新指令、旗標、工作流程）時，同一個 commit 一起改 `skill/`**。skill 只寫 CLI 管不到的工作規則，用法以 `pj-axi <指令> --help` 為準，不要抄進 skill。
 - 只能用可剝除的 TypeScript 語法（`erasableSyntaxOnly`：不用 enum、namespace、參數屬性），相對 import 一律帶 `.ts`。
 - TypeScript 版本與 SlimeKit 對齊（~5.8），core 會被 SlimeKit 的 tsc 當成自家原始碼檢查。
