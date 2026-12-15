@@ -18,7 +18,7 @@
 | `issue update` 改優先級（2026-09-24） | 「任務」新建立、子任務已撤銷的 #214808：正常-七日內 → 高-五日內 → 改回，兩次讀回都生效（一般使用者角色可改、沒被子任務推導擋下） |
 | `issue create` 帶 `priority_id`（2026-09-24） | 在 #214808 底下建 #214866、`priority_id: 3`，讀回「高-五日內處理」。測完改「已撤銷」 |
 | `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
-| 改／刪討論（PUT `/journals/:id.json`，2026-12-15） | **401，API key 不能用**，所以 pj-axi 沒有刪討論的指令。用不存在的編號 999999999 送 `{"journal":{"notes":""}}` 測的：有收 API key 的話應該回 404（同一把 key 讀 `/issues/999999999.json` 就是 404）。與標準 Redmine 一致：4.0 的 `journals#update` 不收 API key，5.0 起才收（Feature #10171）。標準 Redmine 清空討論時，該筆沒有欄位變更才整筆消失，有的話只剩變更紀錄；**LawPJ 網頁有「編輯」「刪除」**（自己的討論旁的設定選單；刪除鈕送的就是 PUT `/journals/:id?journal[notes]=`，認網頁登入），只看過按鈕，還沒實際按過。LawPJ 升到 5.0 以上再重測 |
+| 改／刪討論（PUT `/journals/:id.json`，2026-12-15） | **401，API key 不能用**，所以 pj-axi 沒有刪討論的指令。用不存在的編號 999999999 送 `{"journal":{"notes":""}}` 測的：有收 API key 的話應該回 404（同一把 key 讀 `/issues/999999999.json` 就是 404）。與標準 Redmine 一致：4.0 的 `journals#update` 不收 API key，5.0 起才收（Feature #10171）。標準 Redmine 清空討論時，該筆沒有欄位變更才整筆消失，有的話只剩變更紀錄；**LawPJ 網頁有「編輯」「刪除」**（自己的討論旁的設定選單；刪除鈕送的就是 PUT `/journals/:id?journal[notes]=`，認網頁登入），使用者實際按過：#214808 的 963922 文字清空、因為同筆有欄位變更所以 journal 還在，issue 的 `updated_on` 不變。同樣的請求改帶 API key 也不行（都用編號 999999999 測）：`.json`／`.xml`／Basic auth 是 401；照網頁的寫法（不帶副檔名或 `.js`）先因缺 CSRF token 回 422，補上有效的 token 再帶 key 仍是 401。LawPJ 升到 5.0 以上再重測 |
 
 甘特寫入的三個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`／`issuesMissingEstimate`）：
 
