@@ -66,7 +66,7 @@ disable-model-invocation: true
 
 ## 確認閘（所有寫入共用，不可跳過）
 
-**寫進 LawPJ 的東西都是對外的、且撤不回來**：issue 刪不掉（只能改成已關閉類狀態），討論貼錯也收不回（LawPJ 的 API 不給改、不給刪討論，`pj-axi` 只能再貼一則更正），附件與更新還會通知關係人。
+**寫進 LawPJ 的東西都是對外的、且撤不回來**：issue 刪不掉（只能改成已關閉類狀態），討論貼錯也收不回（LawPJ 的 API 不給改、不給刪討論，`pj-axi` 只能再貼一則更正；使用者要刪，請使用者自己到網頁按該則討論設定選單的「刪除」），附件與更新還會通知關係人。
 
 `pj-axi` 的寫入指令（`issue create`、`issue update`、`upload`、`time create`、`gantt set`…）**預設只預覽**，加 `--apply` 才寫。流程固定是：
 

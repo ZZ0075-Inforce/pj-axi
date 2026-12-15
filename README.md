@@ -19,7 +19,7 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 - **送出後讀回比對**：LawPJ 對 workflow 不允許的欄位會回成功卻靜默忽略，所以每次寫入都會讀回，沒生效的欄位列在 `notApplied`、結果 `ok: false`。
 - **少欄位、明確空狀態、結構化錯誤**：輸出為 [TOON](https://github.com/toon-format/toon)（類似 YAML＋表格，省 token）；錯誤寫在 stdout 的 `error:` 區塊（含 `code`、`message`、`hint`），exit code 1，用法錯誤為 2。
 
-> **注意**：LawPJ 上的 issue 建立後**無法刪除**，討論送出後**無法用 pj-axi 收回**（LawPJ 的 API 不給改、不給刪，見 [docs/api-notes.md](docs/api-notes.md)）。請先看預覽。
+> **注意**：LawPJ 上的 issue 建立後**無法刪除**，討論送出後**無法用 pj-axi 收回**（LawPJ 的 API 不給改、不給刪，要刪只能到網頁按該則討論設定選單的「刪除」，見 [docs/api-notes.md](docs/api-notes.md)）。請先看預覽。
 
 ### 名詞
 
