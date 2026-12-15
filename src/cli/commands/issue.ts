@@ -279,7 +279,7 @@ export const issueUpdate: Command = {
     "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
     "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。兩者不能同時給。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
-    "討論送出後收不回；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
+    "討論送出後收不回（LawPJ 的 API 不給改、不給刪討論）；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
     "名稱換 id：pj-axi ref statuses --issue <id>（這張能轉的狀態）／pj-axi ref priorities／pj-axi ref members --issue <id>。不允許的狀態在預覽就會被擋。",
   ],
   async run(ctx, v) {
