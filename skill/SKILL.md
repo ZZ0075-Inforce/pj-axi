@@ -38,6 +38,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 - 還沒包成指令的端點：唯讀的 `pj-axi api get <path> [--query k=v]...`（只能 GET；Git Bash 下 path 別加開頭的 `/`）。能讀什麼、哪些 403／401，記在 pj-axi 的 `docs/api-notes.md`。常用到的端點回 pj-axi 包成正式指令，不要長期靠 `api get`。
 - 需要 `LAWPJ_API_KEY` 環境變數（40 字元）。`error.code: no_api_key`／`unauthorized` 時照 `hint` 請使用者設定。
 - **中文與換行一律走檔案**（plan JSON、`--notes-file` 寫到 scratchpad），不要塞進命令列。
+- **PowerShell 一律用檔案傳 plan**，不要用管線接 `--plan -`：中文會在途中變成問號。要在 PowerShell 把輸出接到變數或管線，先執行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`。
 
 ## 登工時
 
