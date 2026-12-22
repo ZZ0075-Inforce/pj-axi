@@ -195,32 +195,7 @@ New-Item -ItemType Junction -Path <inforce plugin 的 skills 目錄>\pj-axi -Tar
 
 ## 開發
 
-```
-pnpm install
-pnpm test         # vitest
-pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
-```
-
-- **改 core 的 export 名稱或型別形狀前**，先查下游（如與本 repo 同層的 SlimeKit）實際用了哪些：`grep -rn "@inforce/pj-axi" <下游 repo>/src`。新增 export 不受影響。
-- **改 CLI 行為（新指令、旗標、工作流程）時，同一個 commit 一起改 `skill/`**。skill 只寫 CLI 管不到的工作規則，用法以 `pj-axi <指令> --help` 為準，不要抄進 skill。
-- 只能用可剝除的 TypeScript 語法（`erasableSyntaxOnly`：不用 enum、namespace、參數屬性），相對 import 一律帶 `.ts`。
-- TypeScript 版本與 SlimeKit 對齊（~5.8），core 會被 SlimeKit 的 tsc 當成自家原始碼檢查。
-
-### 發版
-
-1. 改 `package.json` 的 `version`，commit 並併回 `main`。
-2. 在該 commit 打 tag 並推上去：`git tag -a v<版號> -m "v<版號>"`、`git push origin v<版號>`。
-3. 建 Release（只附說明、不附執行檔）：`gh release create v<版號> --title v<版號> --notes-file <說明檔>`。
-
-### 專案結構
-
-```
-src/core/    共用核心（無 node/DOM 依賴）：API client、planner、gantt、worklog…
-src/cli/     CLI：指令定義（commands/）、輸出（output.ts）、入口（main.ts）
-skill/       Claude Code skill
-test/        vitest
-docs/        ADR 與 API 實測筆記
-```
+開發者與 AI 代理請先看 [AGENTS.md](AGENTS.md)：檢查門檻（`pnpm test`、`pnpm typecheck`，PR 必須通過才能合併）、開發規則與發版步驟都寫在那裡。
 
 ## 文件
 
