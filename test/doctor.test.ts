@@ -140,7 +140,8 @@ describe("bin 入口", () => {
   it("版本夠新就照常執行，--version 帶 commit", () => {
     const run = spawnSync(process.execPath, [bin, "--version"], { encoding: "utf8" });
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain(`commit: ${head()}`);
+    // TOON 會替全是數字的短碼加引號
+    expect(run.stdout).toMatch(new RegExp(`^commit: "?${head()}"?$`, "m"));
   });
 
   it("Node 低於 23.6 時用中文說明要升級", () => {
