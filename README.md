@@ -117,7 +117,7 @@ pj-axi doctor
 
 `pj-axi --version` 顯示目前的版號與 git commit。同事一律跟**發版標籤**更新：只會拿到已發版的改動，main 上還沒發版的修正要等下一版。
 
-**執行檔**：到[最新版 Release](https://github.com/ZZ0075-Inforce/pj-axi/releases/latest) 下載新的 `pj-axi.exe` 蓋掉舊檔，再照安裝步驟 3 解除封鎖，跑 `pj-axi doctor`。有裝 skill 的一併更新（見下方 skill 一節）。
+**執行檔**：到[最新版 Release](https://github.com/ZZ0075-Inforce/pj-axi/releases/latest) 下載新的 `pj-axi.exe` 蓋掉舊檔，再照「下載執行檔」步驟 3 解除封鎖，跑 `pj-axi doctor`。有裝 skill 的一併更新（見下方 skill 一節）。
 
 **原始碼**（在 clone 目錄內）：
 
@@ -238,9 +238,9 @@ pj-axi ref activities
 |---|---|
 | 不知道哪裡沒設好 | 跑 `pj-axi doctor`，照 `fail` 那幾列的 `fix` 處理 |
 | `node_too_old` | 從原始碼安裝的才會出現：Node.js 低於 23.6，升級後重開終端機 |
-| `ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH` | 還沒做安裝步驟 1 的 `pnpm setup`。執行它、重開終端機，再重跑安裝步驟 3 |
-| 找不到 `pj-axi` 指令 | 終端機是在安裝前開的，重開一個。仍找不到：執行檔確認資料夾有加進 PATH（安裝步驟 4）；原始碼安裝確認全域安裝有成功 |
-| Windows 或防毒擋下 `pj-axi.exe`，或執行後沒有任何輸出 | 執行檔沒有簽章。先照安裝步驟 3 解除封鎖；仍被擋就開 issue 回報，不要自行關掉防毒 |
+| `ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH` | 還沒做「從原始碼安裝」步驟 1 的 `pnpm setup`。執行它、重開終端機，再重跑該節的步驟 3 |
+| 找不到 `pj-axi` 指令 | 終端機是在安裝前開的，重開一個。仍找不到：執行檔確認資料夾有加進 PATH（「下載執行檔」步驟 4）；原始碼安裝確認全域安裝有成功 |
+| Windows 或防毒擋下 `pj-axi.exe`，或執行後沒有任何輸出 | 執行檔沒有簽章。先照「下載執行檔」步驟 3 解除封鎖；仍被擋就開 issue 回報，不要自行關掉防毒 |
 | `no_api_key` | `LAWPJ_API_KEY` 沒設，或設完沒重開終端機 |
 | `unauthorized` | API key 錯誤，或該帳號沒有 REST API 權限；到「我的帳戶」重新確認 |
 | `code: network`（逾時、連線被拒、找不到網域） | 訊息後半是實際原因。確認在公司內網或 VPN，並檢查 `LAWPJ_BASE_URL`；伺服器只是慢就調大 `LAWPJ_TIMEOUT_MS` |
