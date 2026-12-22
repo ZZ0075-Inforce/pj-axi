@@ -4,7 +4,7 @@ import { currentUser, DEFAULT_BASE_URL, LawpjError } from "../../core/index.ts";
 import type { Command } from "../command.ts";
 import { makeCtx } from "../context.ts";
 import { EXIT_ERROR, print } from "../output.ts";
-import { commit, requiredNode, version } from "../version.ts";
+import { build, commit, requiredNode, version } from "../version.ts";
 
 /** LawPJ「我的帳戶」頁給的 API key 長度。 */
 const KEY_LENGTH = 40;
@@ -15,8 +15,9 @@ const ok = (item: string, detail: string): Check => ({ item, status: "ok", detai
 const fail = (item: string, detail: string, fix: string): Check => ({ item, status: "fail", detail, fix });
 
 function nodeCheck(): Check {
-  const required = requiredNode();
   const have = process.versions.node;
+  if (build) return ok("node", `${have}（執行檔內含）`);
+  const required = requiredNode();
   const [major = 0, minor = 0] = have.split(".").map(Number);
   const [needMajor = 0, needMinor = 0] = required.replace(">=", "").split(".").map(Number);
   const detail = `${have}（需要 ${required}）`;

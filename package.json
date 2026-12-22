@@ -1,6 +1,6 @@
 {
   "name": "@inforce/pj-axi",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "LawPJ（Easy Redmine）共用核心＋給 AI 代理用的 AXI 風格 CLI",
   "type": "module",
@@ -16,6 +16,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.cli.json",
+    "build:exe": "node scripts/build-exe.mjs",
     "pj-axi": "node src/cli/main.ts"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
+    "rolldown": "1.2.9",
     "typescript": "^5.8.3",
     "vitest": "^5.0.1"
   }
