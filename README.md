@@ -103,7 +103,7 @@ pj-axi doctor
 pj-axi --version                  # 版號（讀 package.json）與目前的 git commit
 git fetch --tags                  # 在 clone 目錄內取得最新的版本標籤
 git tag --sort=-v:refname         # 列出所有版本，第一行是最新的
-git checkout <最新的版本標籤>      # 例如 v0.1.0，以上一行列出的為準
+git checkout <最新的版本標籤>      # 例如 v0.2.0，以上一行列出的為準
 pnpm install --frozen-lockfile    # 相依套件可能跟著版本變，每次換版都跑一次
 pj-axi doctor                     # 確認更新後仍然全部 ok
 ```

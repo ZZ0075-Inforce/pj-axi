@@ -1,6 +1,6 @@
 {
   "name": "@inforce/pj-axi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "LawPJ（Easy Redmine）共用核心＋給 AI 代理用的 AXI 風格 CLI",
   "type": "module",
