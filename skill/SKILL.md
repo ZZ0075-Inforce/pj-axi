@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 | 使用者的重點是… | 走 |
 |----------------|----|
-| 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md` |
+| 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md`（原因不明的錯誤或異常，看完內容就轉 `/inforce:debug`，見該檔） |
 | 「我花了多少時間／哪些專案有我的工時」——查某(些)專案的個人耗時 | Read `mode-hours.md` |
 | 依大綱**建立**一批 issue（含父子 tree、建在某需求單或某 issue／里程碑底下） | Read `mode-create.md` |
 | 建或回填 **`[PG]上線 checklist`**（上線步驟、hash 表）；把需求單的 **「DBA上線」issue 改成資料庫異動申請**、**「SE上版程式」issue 改名**（規則在 inforce 知識庫 `conventions.md`「上線」） | Read `template-release-checklist.md`，再照它指的 `mode-create.md`／`mode-update.md` |
