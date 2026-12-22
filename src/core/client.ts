@@ -55,6 +55,64 @@ export const API_KEY_HINT =
   '設定環境變數 LAWPJ_API_KEY（個人 Redmine API Key，40 字元；在 LawPJ「我的帳戶」頁右側取得）。' +
   'Windows 永久：setx LAWPJ_API_KEY "金鑰"，設完要重開終端機／app。';
 
+export const NETWORK_HINT = "確認在公司內網或 VPN，並檢查 LAWPJ_BASE_URL。";
+
+// 批次寫入把錯誤收成字串（`results[].error`），呼叫端只能靠訊息裡的這段字認出「不能直接重送」。
+export const UNKNOWN_OUTCOME = "結果不明，可能已寫入";
+/** 寫入已成功、只是讀回核對沒做成。 */
+export const UNVERIFIED_WRITE = "PUT 成功但讀回失敗";
+
+export const isUnknownOutcome = (message: string | undefined): boolean => !!message?.includes(UNKNOWN_OUTCOME);
+/** 寫入結果不明，或寫了沒核對到：重送之前要先查現況。 */
+export const needsCheck = (message: string | undefined): boolean =>
+  isUnknownOutcome(message) || !!message?.includes(UNVERIFIED_WRITE);
+
+const UNKNOWN_HINT = "先查現況確認有沒有寫進去，不要直接重送。";
+const HTML_HINT = "回應是 HTML，可能是公司代理或登入頁。";
+
+// 這些代表連線根本沒建起來，請求沒送出去；其他（含認不得的）一律當成可能已送達
+const NOT_SENT = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "EHOSTUNREACH",
+  "EADDRNOTAVAIL",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "CERT_HAS_EXPIRED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+const CAUSE_TEXT: Record<string, string> = {
+  ENOTFOUND: "找不到網域",
+  EAI_AGAIN: "找不到網域",
+  ECONNREFUSED: "連線被拒",
+  ECONNRESET: "連線中斷",
+  EPIPE: "連線中斷",
+  UND_ERR_SOCKET: "連線中斷",
+  ETIMEDOUT: "逾時",
+  UND_ERR_CONNECT_TIMEOUT: "逾時",
+};
+
+type ErrorLike = { message?: unknown; code?: unknown; cause?: unknown; errors?: unknown };
+
+/** node 的 fetch 只丟「fetch failed」，原因藏在 `cause`（多位址時再包一層 `errors`）。 */
+function networkCause(e: unknown): { code: string; text: string } {
+  const top = (typeof e === "object" && e !== null ? e : {}) as ErrorLike;
+  let inner = (typeof top.cause === "object" && top.cause !== null ? top.cause : top) as ErrorLike;
+  if (!inner.code && Array.isArray(inner.errors) && inner.errors[0]) inner = inner.errors[0] as ErrorLike;
+  // DOMException（逾時、中止）的 code 是舊式數字，不是系統錯誤代碼
+  const code = typeof inner.code === "string" ? inner.code : "";
+  const raw = String(inner.message || code || (e instanceof Error ? e.message : e));
+  const label = CAUSE_TEXT[code] ?? (/CERT|TLS/.test(code) ? "憑證驗證失敗" : "");
+  return { code, text: label ? `${label}（${raw}）` : raw };
+}
+
 export type QueryValue = string | number | boolean | undefined | null | readonly (string | number)[];
 export type Query = Record<string, QueryValue>;
 
@@ -120,8 +178,12 @@ export function extractErrorMessage(status: number, body: string): string {
   return trimmed ? `HTTP ${status} ${trimmed.slice(0, 200)}` : `HTTP ${status}`;
 }
 
-function errorFor(method: string, path: string, status: number, body: string): LawpjError {
-  const msg = `${method} ${path} 失敗：${extractErrorMessage(status, body)}`;
+function errorFor(method: string, path: string, status: number, body: string, writes: boolean): LawpjError {
+  // 閘道回 502／504 時請求已轉給 LawPJ，寫入有沒有做完無從得知
+  const unknown = writes && (status === 502 || status === 504);
+  const msg = `${method} ${path} ${unknown ? `${UNKNOWN_OUTCOME}：` : "失敗："}${extractErrorMessage(status, body)}`;
+  const html = body.trim().startsWith("<");
+  const withHtml = (hint: string) => (html ? `${hint}${HTML_HINT}` : hint);
   // 原始回應留在 details（截 2000 字），訊息格式化漏掉的細節還查得到
   const details = body.length > 2000 ? `${body.slice(0, 2000)}…` : body;
   if (status === 401) {
@@ -131,10 +193,10 @@ function errorFor(method: string, path: string, status: number, body: string): L
     return new LawpjError("forbidden", msg, {
       status,
       details,
-      hint: "你的帳號沒有這個操作的權限（或該資源不允許此動作）。",
+      hint: withHtml("你的帳號沒有這個操作的權限（或該資源不允許此動作）。"),
     });
   }
-  if (status === 404) return new LawpjError("not_found", msg, { status, details });
+  if (status === 404) return new LawpjError("not_found", msg, { status, details, hint: withHtml("查無或沒有權限。") });
   if (status === 422) {
     return new LawpjError("validation", msg, {
       status,
@@ -143,7 +205,8 @@ function errorFor(method: string, path: string, status: number, body: string): L
       hint: "LawPJ 拒絕了這筆資料，原因見前面 LawPJ 回的訊息（reason 欄）。",
     });
   }
-  return new LawpjError("http_error", msg, { status, details });
+  const hint = `${unknown ? UNKNOWN_HINT : ""}${html ? HTML_HINT : ""}`;
+  return new LawpjError("http_error", msg, { status, details, hint: hint || undefined });
 }
 
 export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?: string }): Client {
@@ -154,7 +217,8 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
 
   const urlOf = (pathOrUrl: string) => (/^https?:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}${pathOrUrl}`);
 
-  async function call(method: string, path: string, init: FetchInit): Promise<FetchResponse> {
+  // writes＝false：非 GET 但不會改到任何看得到的資料（/uploads.json 只是暫存位元組）
+  async function call(method: string, path: string, init: FetchInit, writes = method !== "GET"): Promise<FetchResponse> {
     let res: FetchResponse;
     try {
       res = await doFetch(urlOf(path), {
@@ -163,9 +227,13 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
         headers: { "X-Redmine-API-Key": apiKey, ...(init.headers ?? {}) },
       });
     } catch (e) {
-      throw new LawpjError("network", `${method} ${path} 連線失敗：${e instanceof Error ? e.message : String(e)}`);
+      const cause = networkCause(e);
+      const unknown = writes && !NOT_SENT.has(cause.code);
+      throw new LawpjError("network", `${method} ${path} ${unknown ? UNKNOWN_OUTCOME : "連線失敗"}：${cause.text}`, {
+        hint: unknown ? `${UNKNOWN_HINT}${NETWORK_HINT}` : NETWORK_HINT,
+      });
     }
-    if (!res.ok) throw errorFor(method, path, res.status, await res.text().catch(() => ""));
+    if (!res.ok) throw errorFor(method, path, res.status, await res.text().catch(() => ""), writes);
     return res;
   }
 
@@ -177,6 +245,7 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
     } catch {
       throw new LawpjError("http_error", `${method} ${path} 回應不是 JSON：${text.slice(0, 120)}`, {
         status: res.status,
+        hint: text.startsWith("<") ? HTML_HINT : undefined,
       });
     }
   }
@@ -213,7 +282,7 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
       const res = await call("POST", full, {
         headers: { Accept: "application/json", "Content-Type": "application/octet-stream" },
         body: bytes,
-      });
+      }, false);
       const data = await parseJson<T>("POST", path, res);
       if (data === undefined) throw new LawpjError("http_error", `POST ${path} 回應是空的`);
       return data;

@@ -158,6 +158,13 @@ export async function applyPlan(
   }
   const skipped = new Set(dateResults.filter((r) => !r.ok).map((r) => r.issueId));
   const writes = allocationWrites(issues, edits, window, userId).filter((w) => !skipped.has(w.issueId));
-  await setAllocations(client, writes);
+  try {
+    await setAllocations(client, writes);
+  } catch (e) {
+    if (!(e instanceof LawpjError) || dateResults.length === 0) throw e;
+    // 起訖已經送過：逐筆結果要跟著錯誤出去，不然只剩分配那一句
+    const sent = dateResults.map((d) => `#${d.issueId} ${d.ok ? "已改" : d.error}`).join("、");
+    throw new LawpjError(e.code, `${e.message}；起訖已先送出：${sent}`, { status: e.status, hint: e.hint, details: e.details });
+  }
   return { diff, dateResults, skippedIssueIds: [...skipped], allocationsWritten: writes.length };
 }

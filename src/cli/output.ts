@@ -1,7 +1,7 @@
 // AXI 輸出層：TOON 本體＋尾端 help[]；錯誤一律結構化寫 stdout（代理不讀 stderr 也看得到）。
 
 import { encode } from "@toon-format/toon";
-import { LawpjError } from "../core/index.ts";
+import { LawpjError, needsCheck } from "../core/index.ts";
 
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
@@ -44,6 +44,19 @@ export class UsageError extends Error {
   }
 }
 
+// 掛在外面而不是放進 LawpjError：core 的型別形狀不因 CLI 的建議指令而變
+const errorHelp = new WeakMap<LawpjError, string[]>();
+
+/** 寫入「結果不明」或「寫了但沒核對到」時，附上該指令要先查什麼。`always`：前面已有寫入送出，任何失敗都要查。 */
+export async function withHelp<T>(write: Promise<T>, help: string[], always = false): Promise<T> {
+  try {
+    return await write;
+  } catch (e) {
+    if (e instanceof LawpjError && (always || needsCheck(e.message))) errorHelp.set(e, help);
+    throw e;
+  }
+}
+
 export function renderError(e: unknown): { text: string; exitCode: number } {
   if (e instanceof UsageError) {
     return { text: render({ error: { code: "usage", message: e.message } }, e.help), exitCode: EXIT_USAGE };
@@ -51,7 +64,7 @@ export function renderError(e: unknown): { text: string; exitCode: number } {
   if (e instanceof LawpjError) {
     const err: Record<string, unknown> = compact({ code: e.code, message: e.message, status: e.status, hint: e.hint });
     if (e.code === "ambiguous" && Array.isArray(e.details)) err.candidates = e.details;
-    return { text: render({ error: err }), exitCode: EXIT_ERROR };
+    return { text: render({ error: err }, errorHelp.get(e)), exitCode: EXIT_ERROR };
   }
   const code = (e as { code?: string } | null)?.code;
   if (typeof code === "string" && code.startsWith("ERR_PARSE_ARGS")) {

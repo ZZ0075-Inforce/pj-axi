@@ -160,7 +160,7 @@ export async function projectHoursReport(
   for (const raw of codes) {
     const code = raw.trim().toUpperCase();
     if (!code) continue;
-    const found = await findProjects(client, code).catch(() => []);
+    const found = await findProjects(client, code);
     if (found.length === 0) {
       report.noAccess.push(code);
       continue;

@@ -11,7 +11,7 @@
 // issue JSON 沒有 lock_version，只能「讀最新 → 接上 → 整段寫回」，所以寫完一律讀回，
 // 確認概述＝預期且以原文開頭；不符多半是有人同時在改。
 
-import { type Client, LawpjError } from "./client.ts";
+import { type Client, LawpjError, UNVERIFIED_WRITE } from "./client.ts";
 import { getIssue } from "./issues.ts";
 
 /** 概述是 textile、伺服器存成 CRLF；補充段也用 CRLF，讀回才比得準。 */
@@ -61,7 +61,17 @@ export async function appendDescription(
   const original = (await getIssue(client, issueId)).description;
   const expected = appendToDescription(original, block);
   await client.send("PUT", `/issues/${issueId}.json`, { issue: { ...extra, description: expected } });
-  const actual = (await getIssue(client, issueId)).description;
+  const actual = await getIssue(client, issueId).then(
+    (i) => i.description,
+    (e: unknown) => {
+      // 只丟「GET 連線失敗」會讓人以為沒寫進去而重送，概述就多一段
+      if (!(e instanceof LawpjError)) throw e;
+      throw new LawpjError(e.code, `${UNVERIFIED_WRITE}，內容多半已寫入：${e.message}`, {
+        status: e.status,
+        hint: "先看 issue 概述確認，不要直接重送。",
+      });
+    },
+  );
   if (!appendLanded(original, expected, actual)) throw appendMismatchError(issueId, original, expected, actual);
   return { original, description: actual };
 }

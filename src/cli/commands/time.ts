@@ -30,11 +30,12 @@ import {
   workdays,
   isDate,
   issueSubjects,
+  isUnknownOutcome,
   type CellEdit,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
 import { readJson } from "../context.ts";
-import { compact, print, UsageError } from "../output.ts";
+import { compact, print, UsageError, withHelp } from "../output.ts";
 
 export const timeList: Command = {
   name: "time list",
@@ -159,7 +160,11 @@ export const timeCreate: Command = {
         results.push({ ok: false, id: "", date: e.spentOn, issue: e.issueId, hours: e.hours, error: (err as Error).message });
       }
     }
-    print({ mode: "applied", summary: { ok: entries.length - fail, fail, total: entries.length }, results }, ["pj-axi time list --date today"]);
+    const unknown = new Set(results.filter((r) => isUnknownOutcome(r.error as string | undefined)).map((r) => String(r.date)));
+    const help = unknown.size
+      ? [...[...unknown].map((d) => `先查當天工時：pj-axi time list --date ${d}`), "確認沒登到才重送那幾筆；直接重送整份 plan 會重複登工時"]
+      : ["pj-axi time list --date today"];
+    print({ mode: "applied", summary: { ok: entries.length - fail, fail, total: entries.length }, results }, help);
     if (fail) process.exitCode = 1;
   },
 };
@@ -178,7 +183,7 @@ export const timeDelete: Command = {
       print({ mode: "preview", delete: row }, ["確認後加 --apply 才會刪"]);
       return;
     }
-    await deleteTimeEntry(c.client, id);
+    await withHelp(deleteTimeEntry(c.client, id), [`先查當天工時確認刪掉了沒：pj-axi time list --date ${t.spentOn}`]);
     print({ mode: "applied", deleted: row });
   },
 };
@@ -311,14 +316,19 @@ export const ganttSet: Command = {
       print({ mode: "preview", ...out }, ["確認後同一指令加 --apply 才會寫入"]);
       return;
     }
-    const r = await applyPlan(c.client, { issues, edits, window, userId: me.id });
+    const check = [`先讀回現況確認哪些已寫入：pj-axi gantt get --from ${p.from} --to ${p.to}`];
+    const r = await withHelp(applyPlan(c.client, { issues, edits, window, userId: me.id }), check, diff.dates.length > 0);
+    const unknown = r.dateResults.some((d) => isUnknownOutcome(d.error));
     const applied: Record<string, unknown> = {
       mode: "applied",
       ...out,
       dateResults: r.dateResults.map((d) => compact({ issue: d.issueId, ok: d.ok, error: d.error })),
     };
-    if (r.skippedIssueIds.length) applied.skippedAllocations = `起訖沒改成，這些 issue 的分配沒寫：${r.skippedIssueIds.join(", ")}`;
-    print(applied, ["讀回確認：pj-axi gantt get"]);
+    if (r.skippedIssueIds.length) {
+      applied.skippedAllocations = `起訖${unknown ? "沒確認改成" : "沒改成"}，這些 issue 的分配沒寫：${r.skippedIssueIds.join(", ")}`;
+    }
+    print(applied, unknown ? check : ["讀回確認：pj-axi gantt get"]);
+    if (r.dateResults.some((d) => !d.ok)) process.exitCode = 1;
   },
 };
 

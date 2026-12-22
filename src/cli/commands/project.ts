@@ -18,7 +18,8 @@ import {
   uploadManyToIssue,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, FULL_OPTION, intArg, needPositional, str } from "../command.ts";
-import { compact, print, truncate, UsageError } from "../output.ts";
+import { readInput } from "../context.ts";
+import { compact, print, truncate, UsageError, withHelp } from "../output.ts";
 
 export const projectResolve: Command = {
   name: "project resolve",
@@ -191,10 +192,10 @@ export const upload: Command = {
     needPositional(pos, 1, "檔案路徑", this.usage);
     const paths = pos.slice(1);
     const notesFile = str(v["notes-file"]);
-    const notes = notesFile ? readFileSync(notesFile, "utf8") : str(v.notes);
+    const notes = notesFile ? readInput(notesFile, " --notes-file 指定的檔案").toString("utf8") : str(v.notes);
     const nameOpt = str(v.name);
     if (nameOpt && paths.length > 1) throw new UsageError("--name 只能搭配單一檔案", [this.usage]);
-    const bytes = paths.map((p) => new Uint8Array(readFileSync(p)));
+    const bytes = paths.map((p) => new Uint8Array(readInput(p, "要上傳的檔案")));
     const to = str(v.to) ?? "notes";
     if (to !== "notes" && to !== "description") throw new UsageError(`--to 要是 notes 或 description：${to}`, [this.usage]);
     const c = ctx();
@@ -218,7 +219,9 @@ export const upload: Command = {
       print(body, ["確認無誤後同一指令加 --apply 才會上傳"]);
       return;
     }
-    const r = await uploadManyToIssue(c.client, id, bytes, plan);
+    const r = await withHelp(uploadManyToIssue(c.client, id, bytes, plan), [
+      `先查附件、討論與概述確認有沒有寫進去：pj-axi issue get ${id} --journals --attachments --full`,
+    ]);
     const done: Record<string, unknown> = { mode: "applied", target: r.target, issue: issue.url, uploaded: r.files.map((f) => f.filename).join("、") };
     if (r.target === "description") done.description = "已附加並讀回確認原文保留";
     else done.notes = r.notes ?? "（無）";

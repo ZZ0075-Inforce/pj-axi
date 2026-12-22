@@ -81,4 +81,6 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 - `error.code: unauthorized`（401）：key 無效或過期。
 - `error.code: forbidden`（403）：沒有權限，照實回報，不要換別的方法硬撈。
+- `error.code: network`：連不上或逾時，照訊息裡的原因與 `hint` 回報（多半是沒在公司內網／VPN）。
+- **`結果不明，可能已寫入`**（寫入送出後斷線或逾時）或 **`PUT 成功但讀回失敗`**：**不要重跑那個寫入指令**。先照 `help[]` 查現況，把查到的結果告訴使用者；確認沒寫進去，且使用者同意，才重組只含那幾筆的 plan 重送。
 - 懷疑 `pj-axi` 本身有 bug：原始碼在 `<pj-axi repo>/src/core/`，修那裡（有 vitest），不要在 skill 裡繞過它。

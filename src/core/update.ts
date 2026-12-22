@@ -8,7 +8,7 @@
 // 概述有兩種寫法：description＝整段取代；description_append＝以統一小標題（description.ts）
 // 附加到最下方、不動原文——apply 時才讀最新概述接上，讀回核對原文開頭。
 
-import { type Client, LawpjError } from "./client.ts";
+import { type Client, LawpjError, UNVERIFIED_WRITE } from "./client.ts";
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
@@ -321,7 +321,7 @@ export async function applyUpdates(
         key: t.key,
         ok: false,
         changed: sent,
-        error: `PUT 成功但讀回失敗，無法確認欄位是否生效：${e instanceof Error ? e.message : String(e)}`,
+        error: `${UNVERIFIED_WRITE}，無法確認欄位是否生效：${e instanceof Error ? e.message : String(e)}`,
       });
     }
   }
