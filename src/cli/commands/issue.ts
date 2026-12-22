@@ -10,6 +10,7 @@ import {
   type IssueInclude,
   isUnknownOutcome,
   listIssues,
+  needsCheck,
   parseIssueId,
   previewResolve,
   previewUpdates,
@@ -240,7 +241,17 @@ function unknownParents(rs: CreateResult[], parent: number | undefined, out = ne
   return out;
 }
 
-const journalHelp = (ids: number[]) => ids.map((id) => `看變更紀錄確認有沒有寫進去：pj-axi issue get ${id} --journals --details`);
+const WORKFLOW_HELP = "notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試";
+
+/** 有結果不明或沒核對到的筆時的 help；沒有就回 undefined，照一般的給。 */
+function checkHelp(results: { key: number; error?: string; notApplied?: string[] }[]): string[] | undefined {
+  const check = results.filter((r) => needsCheck(r.error));
+  if (check.length === 0) return undefined;
+  return [
+    ...check.map((r) => `看變更紀錄確認有沒有寫進去：pj-axi issue get ${r.key} --journals --details`),
+    ...(results.some((r) => r.notApplied) ? [WORKFLOW_HELP] : []),
+  ];
+}
 
 export const issueCreate: Command = {
   name: "issue create",
@@ -337,7 +348,6 @@ export const issueUpdate: Command = {
       return;
     }
     const { results, summary } = await applyUpdates(c.client, targets);
-    const unknown = results.filter((r) => isUnknownOutcome(r.error)).map((r) => r.key);
     print(
       {
         mode: "applied",
@@ -346,11 +356,10 @@ export const issueUpdate: Command = {
           compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
       },
-      unknown.length
-        ? journalHelp(unknown)
-        : summary.fail
-          ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", `看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]
-          : [`看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`],
+      checkHelp(results) ??
+        (summary.fail
+          ? [WORKFLOW_HELP, `看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]
+          : [`看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]),
     );
     if (summary.fail) process.exitCode = 1;
   },
@@ -428,7 +437,6 @@ export const issueResolve: Command = {
     }
     if (toSend.length === 0) throw new UsageError("沒有可送的 issue（先不帶 --apply 看 send 欄的原因）");
     const { results, summary } = await applyResolve(c.client, toSend, preview.status.id, { notes });
-    const unknown = results.filter((r) => isUnknownOutcome(r.error)).map((r) => r.key);
     print(
       {
         mode: "applied",
@@ -438,11 +446,10 @@ export const issueResolve: Command = {
           compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
       },
-      unknown.length
-        ? journalHelp(unknown)
-        : summary.fail
-        ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", ...(notes ? ["重送時別再帶 --notes-file（第一次已寫入）"] : [])]
-        : [`pj-axi issue list --project ${arg} --status closed --limit 10`],
+      checkHelp(results) ??
+        (summary.fail
+          ? [WORKFLOW_HELP, ...(notes ? ["重送時別再帶 --notes-file（第一次已寫入）"] : [])]
+          : [`pj-axi issue list --project ${arg} --status closed --limit 10`]),
     );
     if (summary.fail) process.exitCode = 1;
   },

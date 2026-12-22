@@ -317,7 +317,7 @@ export const ganttSet: Command = {
       return;
     }
     const check = [`先讀回現況確認哪些已寫入：pj-axi gantt get --from ${p.from} --to ${p.to}`];
-    const r = await withHelp(applyPlan(c.client, { issues, edits, window, userId: me.id }), check);
+    const r = await withHelp(applyPlan(c.client, { issues, edits, window, userId: me.id }), check, diff.dates.length > 0);
     const unknown = r.dateResults.some((d) => isUnknownOutcome(d.error));
     const applied: Record<string, unknown> = {
       mode: "applied",

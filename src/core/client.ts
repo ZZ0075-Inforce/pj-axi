@@ -63,6 +63,9 @@ export const UNKNOWN_OUTCOME = "結果不明，可能已寫入";
 export const UNVERIFIED_WRITE = "PUT 成功但讀回失敗";
 
 export const isUnknownOutcome = (message: string | undefined): boolean => !!message?.includes(UNKNOWN_OUTCOME);
+/** 寫入結果不明，或寫了沒核對到：重送之前要先查現況。 */
+export const needsCheck = (message: string | undefined): boolean =>
+  isUnknownOutcome(message) || !!message?.includes(UNVERIFIED_WRITE);
 
 const UNKNOWN_HINT = "先查現況確認有沒有寫進去，不要直接重送。";
 const HTML_HINT = "回應是 HTML，可能是公司代理或登入頁。";

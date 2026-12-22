@@ -1,7 +1,7 @@
 // AXI 輸出層：TOON 本體＋尾端 help[]；錯誤一律結構化寫 stdout（代理不讀 stderr 也看得到）。
 
 import { encode } from "@toon-format/toon";
-import { isUnknownOutcome, LawpjError, UNVERIFIED_WRITE } from "../core/index.ts";
+import { LawpjError, needsCheck } from "../core/index.ts";
 
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
@@ -47,12 +47,12 @@ export class UsageError extends Error {
 // 掛在外面而不是放進 LawpjError：core 的型別形狀不因 CLI 的建議指令而變
 const errorHelp = new WeakMap<LawpjError, string[]>();
 
-/** 寫入「結果不明」或「寫了但沒核對到」時，附上該指令要先查什麼。 */
-export async function withHelp<T>(write: Promise<T>, help: string[]): Promise<T> {
+/** 寫入「結果不明」或「寫了但沒核對到」時，附上該指令要先查什麼。`always`：前面已有寫入送出，任何失敗都要查。 */
+export async function withHelp<T>(write: Promise<T>, help: string[], always = false): Promise<T> {
   try {
     return await write;
   } catch (e) {
-    if (e instanceof LawpjError && (isUnknownOutcome(e.message) || e.message.startsWith(UNVERIFIED_WRITE))) errorHelp.set(e, help);
+    if (e instanceof LawpjError && (always || needsCheck(e.message))) errorHelp.set(e, help);
     throw e;
   }
 }

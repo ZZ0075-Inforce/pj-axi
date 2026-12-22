@@ -120,6 +120,17 @@ describe("逾時與連不上", () => {
     expect(out).not.toContain("noAccess");
   });
 
+  it("需求 3：查工時盤點拿到代理的 HTML 頁面時照實回報，不報成查無或無權限", async () => {
+    const fetch = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+      "GET /search.json": { status: 502, text: "<html></html>" },
+    });
+    const { code, out } = await run(["hours", "ITG026-040"], fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("可能是公司代理或登入頁");
+    expect(out).not.toContain("noAccess");
+  });
+
   it("需求 3、6：404 說查無或沒有權限，HTML 回應指向代理或登入頁", async () => {
     const missing = await run(["issue", "get", "1"], routes({ "GET /issues/1.json": { status: 404 } }));
     expect(missing.out).toContain("查無或沒有權限");
@@ -226,6 +237,85 @@ describe("寫入送出後才斷線：結果不明", () => {
     const { out } = await run(["upload", "50", file("a.txt", "a"), "--to", "description", "--apply"], fetch);
     expect(out).toContain("PUT 成功但讀回失敗，內容多半已寫入");
     expect(out).toContain("pj-axi issue get 50 --journals --attachments --full");
+  });
+});
+
+describe("分兩段寫入與讀回時斷線", () => {
+  const ganttIssue = (id: number) => ({ id, name: `工作${id}`, project_id: 7, estimated_hours: 8, resources: {} });
+  const ganttRoutes: Record<string, Route> = {
+    "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+    "GET /easy_gantt_resources/data.json": { body: { easy_resource_data: { issues: [ganttIssue(50)] } } },
+  };
+  const ganttSet = (...ids: number[]) => [
+    "gantt",
+    "set",
+    "--plan",
+    file("cells.json", {
+      from: "2026-12-21",
+      to: "2026-12-25",
+      cells: (ids.length ? ids : [50]).map((issue) => ({ issue, date: "2026-12-22", hours: 2 })),
+    }),
+    "--apply",
+  ];
+  const ganttCheck = "pj-axi gantt get --from 2026-12-21 --to 2026-12-25";
+  const bulk = "PUT /easy_gantt_resources/bulk_update_or_create.json";
+
+  it("需求 4：gantt set 起訖結果不明、分配又被拒時，兩筆都說明並指向 gantt get", async () => {
+    const fetch = routes({
+      ...ganttRoutes,
+      "GET /easy_gantt_resources/data.json": { body: { easy_resource_data: { issues: [ganttIssue(50), ganttIssue(51)] } } },
+      "PUT /issues/50.json": dropped,
+      "PUT /issues/51.json": {},
+      [bulk]: refused,
+    });
+    const { code, out } = await run(ganttSet(50, 51), fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("起訖已先送出：#50 PUT /issues/50.json 結果不明，可能已寫入");
+    expect(out).toContain(ganttCheck);
+  });
+
+  it("需求 4：gantt set 起訖已改、分配被拒時，講明起訖已改並指向 gantt get", async () => {
+    const fetch = routes({ ...ganttRoutes, "PUT /issues/50.json": {}, [bulk]: refused });
+    const { out } = await run(ganttSet(), fetch);
+    expect(out).toContain("起訖已先送出：#50 已改");
+    expect(out).toContain(ganttCheck);
+  });
+
+  it("需求 4：gantt set 分配那一筆斷線", async () => {
+    const fetch = routes({ ...ganttRoutes, "PUT /issues/50.json": {}, [bulk]: dropped });
+    const { out } = await run(ganttSet(), fetch);
+    expect(out).toContain("bulk_update_or_create.json 結果不明，可能已寫入");
+    expect(out).toContain(ganttCheck);
+  });
+
+  it("需求 4：issue update 寫入成功、讀回斷線時指向出事的那張", async () => {
+    let written = false;
+    const fetch = routes({
+      "GET /issues/50.json": { body: issue(50, "甲") },
+      "GET /issues/51.json": () => (written ? dropped() : { body: issue(51, "乙") }),
+      "GET /issue_statuses.json": statuses,
+      "PUT /issues/50.json": { status: 422, body: { errors: ["x"] } },
+      "PUT /issues/51.json": () => {
+        written = true;
+        return {};
+      },
+    });
+    const plan = file("plan.json", { targets: [{ key: 50, notes: "a" }, { key: 51, notes: "b" }] });
+    const { out } = await run(["issue", "update", "--plan", plan, "--apply"], fetch);
+    expect(out).toContain("PUT 成功但讀回失敗");
+    expect(out).toContain("pj-axi issue get 51 --journals --details");
+    expect(out).not.toContain("pj-axi issue get 50");
+  });
+
+  it("需求 4：收到 2xx 後內容讀到一半斷線，一樣是結果不明", async () => {
+    const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子" }] });
+    const get = routes(createRoutes);
+    const cut: FetchLike = async (url, init) =>
+      init?.method === "POST"
+        ? { ok: true, status: 201, text: async () => "", arrayBuffer: async () => dropped() }
+        : get(url, init);
+    const { out } = await run(["issue", "create", "--plan", plan, "--apply"], cut);
+    expect(out).toContain("POST /issues.json 結果不明，可能已寫入");
   });
 });
 

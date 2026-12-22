@@ -160,11 +160,7 @@ export async function projectHoursReport(
   for (const raw of codes) {
     const code = raw.trim().toUpperCase();
     if (!code) continue;
-    // 連不上不能算成「查無／無權限」
-    const found = await findProjects(client, code).catch((e: unknown) => {
-      if (e instanceof LawpjError && e.code === "network") throw e;
-      return [];
-    });
+    const found = await findProjects(client, code);
     if (found.length === 0) {
       report.noAccess.push(code);
       continue;
