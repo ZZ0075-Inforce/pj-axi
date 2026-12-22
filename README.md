@@ -70,20 +70,20 @@ API key 是個人憑證，請勿分享、貼進對話或 commit。
 ### 驗證
 
 ```
-pj-axi
+pj-axi doctor
 ```
 
-會顯示你是誰、未結案數、今天已登的工時。若出現 `no_api_key` 代表環境變數沒設好（Windows 記得重開終端機），`unauthorized` 代表 key 不對。
+逐項列出 Node 版本、pj-axi 版本、金鑰、網址、連線與身分是 `ok` 還是 `fail`，`fail` 的那一列附處理方式。全部 `ok` 之後，不帶參數的 `pj-axi` 會顯示你是誰、未結案數、今天已登的工時。
 
 ### 更新與版本
 
 ```
-pj-axi --version          # 目前的版號（讀 package.json）
+pj-axi --version          # 版號（讀 package.json）與目前的 git commit
 git pull                  # 在 clone 目錄內更新到最新
 git checkout v0.1.0       # 需要固定版本時切到某個 tag
 ```
 
-每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版一起發；[Releases](https://github.com/ZZ0075-Inforce/pj-axi/releases) 只放版本說明，不附執行檔。回報問題時請附上 `pj-axi --version`。
+每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版一起發；[Releases](https://github.com/ZZ0075-Inforce/pj-axi/releases) 只放版本說明，不附執行檔。回報問題時請附上 `pj-axi doctor` 的輸出（不含金鑰，但含網址與你的登入帳號）。
 
 ## 使用方式
 
@@ -179,6 +179,8 @@ pj-axi ref activities
 
 | 現象 | 處理 |
 |---|---|
+| 不知道哪裡沒設好 | 跑 `pj-axi doctor`，照 `fail` 那幾列的 `fix` 處理 |
+| `node_too_old` | Node.js 低於 23.6，升級後重開終端機 |
 | `no_api_key` | `LAWPJ_API_KEY` 沒設，或設完沒重開終端機 |
 | `unauthorized` | API key 錯誤，或該帳號沒有 REST API 權限；到「我的帳戶」重新確認 |
 | `code: network`（逾時、連線被拒、找不到網域） | 訊息後半是實際原因。確認在公司內網或 VPN，並檢查 `LAWPJ_BASE_URL`；伺服器只是慢就調大 `LAWPJ_TIMEOUT_MS` |

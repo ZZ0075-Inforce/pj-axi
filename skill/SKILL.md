@@ -79,6 +79,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 ## 疑難排解
 
+- `error.code: no_api_key`、`unauthorized` 或 `network`：**先跑 `pj-axi doctor`**，把 `fail` 那幾列與它的 `fix` 告訴使用者。
 - `error.code: unauthorized`（401）：key 無效或過期。
 - `error.code: forbidden`（403）：沒有權限，照實回報，不要換別的方法硬撈。
 - `error.code: network`：連不上或逾時，照訊息裡的原因與 `hint` 回報（多半是沒在公司內網／VPN）。

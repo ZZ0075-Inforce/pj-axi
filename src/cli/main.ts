@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // pj-axi：LawPJ（Easy Redmine）給 AI 代理用的 CLI。遵循 https://axi.md/ 的十原則。
 
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Command } from "./command.ts";
 import { apiGet } from "./commands/api.ts";
+import { doctor } from "./commands/doctor.ts";
 import { issueCreate, issueGet, issueList, issueResolve, issueSearch, issueUpdate } from "./commands/issue.ts";
 import { attachmentGet, hours, projectDocs, projectMilestones, projectResolve, upload } from "./commands/project.ts";
 import { activity, ganttGet, ganttSet, home, ref, timeCreate, timeDelete, timeList, timeTouched } from "./commands/time.ts";
 import { type Ctx, makeCtx } from "./context.ts";
-import { EXIT_OK, print, renderError, UsageError } from "./output.ts";
+import { compact, EXIT_OK, print, renderError, UsageError } from "./output.ts";
+import { commit, version } from "./version.ts";
 
 export const COMMANDS: Command[] = [
   issueGet,
@@ -34,6 +36,7 @@ export const COMMANDS: Command[] = [
   ganttSet,
   ref,
   apiGet,
+  doctor,
 ];
 
 function findCommand(args: string[]): { cmd: Command; rest: string[] } | undefined {
@@ -48,12 +51,6 @@ function findCommand(args: string[]): { cmd: Command; rest: string[] } | undefin
 function commandHelp(cmd: Command): Record<string, unknown> {
   const flags = Object.entries(cmd.options).map(([k, o]) => `--${k}${o.type === "string" ? " <值>" : ""}`);
   return { command: cmd.name, summary: cmd.summary, usage: cmd.usage, flags, notes: cmd.notes ?? [] };
-}
-
-/** 版號以 package.json 為準（git tag v<版號> 與它對齊）。 */
-export function version(): string {
-  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
-  return pkg.version;
 }
 
 function globalHelp(): Record<string, unknown> {
@@ -80,7 +77,7 @@ export async function main(argv: string[], ctxFactory: () => Ctx = () => makeCtx
       return EXIT_OK;
     }
     if (argv[0] === "--version" || argv[0] === "-V") {
-      print({ version: version() });
+      print(compact({ version: version(), commit: commit() }));
       return EXIT_OK;
     }
     const found = findCommand(argv);
