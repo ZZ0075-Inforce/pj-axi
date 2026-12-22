@@ -8,7 +8,7 @@
     ".": "./src/core/index.ts"
   },
   "bin": {
-    "pj-axi": "./src/cli/main.ts"
+    "pj-axi": "./bin/pj-axi.js"
   },
   "engines": {
     "node": ">=23.6"

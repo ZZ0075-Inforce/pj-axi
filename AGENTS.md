@@ -33,6 +33,7 @@ pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
 
 ```
 src/core/    共用核心（無 node/DOM 依賴）：API client、planner、gantt、worklog…
+bin/         `pj-axi` 指令的入口（純 JavaScript，先檢查 Node 版本）
 src/cli/     CLI：指令定義（commands/）、輸出（output.ts）、入口（main.ts）
 skill/       Claude Code skill
 test/        vitest
