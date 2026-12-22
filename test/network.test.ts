@@ -281,6 +281,17 @@ describe("分兩段寫入與讀回時斷線", () => {
     expect(out).toContain(ganttCheck);
   });
 
+  it("審查決定：gantt set 有起訖沒寫成或結果不明就回 exit 1", async () => {
+    for (const reply of [dropped, { status: 422, body: { errors: ["x"] } }]) {
+      const { code, out } = await run(ganttSet(), routes({ ...ganttRoutes, "PUT /issues/50.json": reply }));
+      expect(code).toBe(1);
+      expect(out).toContain("skippedAllocations");
+      process.exitCode = undefined;
+    }
+    const done = await run(ganttSet(), routes({ ...ganttRoutes, "PUT /issues/50.json": {}, [bulk]: {} }));
+    expect(done.code).toBe(0);
+  });
+
   it("需求 4：gantt set 分配那一筆斷線", async () => {
     const fetch = routes({ ...ganttRoutes, "PUT /issues/50.json": {}, [bulk]: dropped });
     const { out } = await run(ganttSet(), fetch);
