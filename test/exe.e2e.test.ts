@@ -69,7 +69,8 @@ describe.skipIf(!source)("pj-axi.exe", () => {
     });
 
   it("執行環境的 PATH 上沒有 Node.js", () => {
-    expect(() => execFileSync("where.exe", ["node"], { env, stdio: "ignore" })).toThrow();
+    // 這份環境沒有 PATHEXT，不寫副檔名的話 where 一律找不到
+    expect(() => execFileSync("where.exe", ["node.exe"], { env, stdio: "ignore" })).toThrow();
   });
 
   it("--version 顯示打包時的版號與 commit", async () => {
