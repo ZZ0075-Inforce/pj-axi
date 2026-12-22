@@ -1,0 +1,74 @@
+name: Release
+
+# 推上 v<版號> 標籤時打包並附到 Release。PR 與手動觸發只打包、檢查，不發佈。
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - if: github.ref_type == 'tag'
+        name: 標籤要與 package.json 的版號一致
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v5
+        with:
+          # 執行檔內嵌的就是這個 Node
+          node-version: '26'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:exe
+      - run: pnpm vitest run test/exe.e2e.test.ts
+        env:
+          PJ_AXI_EXE: dist/pj-axi.exe
+      # PR 上也跑：版號沒有對應的變更紀錄段落時，要在打標籤前發現
+      - name: 從 CHANGELOG.md 取出本版說明
+        shell: bash
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          awk -v head="## $tag（" '/^## /{on = index($0, head) == 1; next} on' CHANGELOG.md > dist/notes.md
+          cat dist/notes.md
+          grep -q '[^[:space:]]' dist/notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            dist/pj-axi.exe
+            dist/pj-axi-skill.zip
+            dist/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - name: 建立 Release 或補上附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" pj-axi.exe pj-axi-skill.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" pj-axi.exe pj-axi-skill.zip --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi

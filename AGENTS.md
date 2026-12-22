@@ -14,6 +14,13 @@ pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
 
 提交前請在本機先跑一次 `pnpm test` 與 `pnpm typecheck`。
 
+`.github/workflows/release.yml` 在每個 PR 另外打包一次執行檔，並跑 `test/exe.e2e.test.ts`（沒給 `PJ_AXI_EXE` 時這個檔會略過）。本機要跑它，需要 Windows 與 Node.js 25.5 以上：
+
+```
+pnpm build:exe
+PJ_AXI_EXE=dist/pj-axi.exe pnpm vitest run test/exe.e2e.test.ts   # bash 語法
+```
+
 ## 開發規則
 
 - **改 CLI 行為（新指令、旗標、工作流程）時，同一個 commit 一起改 `skill/`**。skill 只寫 CLI 管不到的工作規則，用法以 `pj-axi <指令> --help` 為準，不要抄進 skill。
@@ -25,9 +32,9 @@ pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
 
 ## 發版
 
-1. 改 `package.json` 的 `version`，commit 並併回 `main`。
+1. 改 `package.json` 的 `version`，在 `CHANGELOG.md` 加上 `## v<版號>（日期）` 段落，commit 並併回 `main`。
 2. 在該 commit 打 tag 並推上去：`git tag -a v<版號> -m "v<版號>"`、`git push origin v<版號>`。
-3. 建 Release（只附說明、不附執行檔）：`gh release create v<版號> --title v<版號> --notes-file <說明檔>`。
+3. 標籤會觸發 `release.yml`：打包後建立 Release，說明取自 `CHANGELOG.md` 的該版段落，附上 `pj-axi.exe` 與 `pj-axi-skill.zip`。到 Actions 確認成功、Release 頁面有兩個附件；不用手動 `gh release create`。
 
 ## 專案結構
 
@@ -35,6 +42,7 @@ pnpm typecheck    # core（無 node/DOM）＋ cli 兩份 tsconfig
 src/core/    共用核心（無 node/DOM 依賴）：API client、planner、gantt、worklog…
 bin/         `pj-axi` 指令的入口（純 JavaScript，先檢查 Node 版本）
 src/cli/     CLI：指令定義（commands/）、輸出（output.ts）、入口（main.ts）
+scripts/     打包單一執行檔（build-exe.mjs，入口是 src/cli/exe.ts）
 skill/       Claude Code skill
 test/        vitest
 docs/        ADR 與 API 實測筆記

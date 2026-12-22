@@ -30,13 +30,29 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 
 ## 安裝
 
-### 需求
+兩種裝法。**只是要用 pj-axi 就下載執行檔**；要改程式，或用 macOS／Linux，才從原始碼安裝。
+
+### 下載執行檔（Windows）
+
+需要：Windows 10／11（64 位元）、一把個人的 LawPJ API key、能連到 LawPJ（公司內網／VPN）。**不用**裝 Node.js、pnpm 與 git。
+
+1. 到[最新版 Release](https://github.com/ZZ0075-Inforce/pj-axi/releases/latest) 下載 `pj-axi.exe`（約 96 MB；不用登入 GitHub）。
+2. 在檔案總管的網址列輸入 `%LOCALAPPDATA%\Programs` 按 Enter，新增資料夾 `pj-axi`，把 `pj-axi.exe` 移進去。
+3. 執行檔沒有程式碼簽章：在 `pj-axi.exe` 按右鍵 →「內容」，下方有「解除封鎖」就勾起來按「確定」。Windows 或防毒仍然擋下時，不要自行關掉防毒，照「回報問題」開 issue。
+4. 把資料夾加進 PATH：開始功能表搜尋「編輯您的帳戶的環境變數」→ 選 `Path` →「編輯」→「新增」，填 `%LOCALAPPDATA%\Programs\pj-axi`，按確定。
+5. 照下面的「設定 API key」設好金鑰，**重開終端機**後執行 `pj-axi doctor`（見「驗證」）。
+
+原本從原始碼裝過的人，先執行 `pnpm remove -g @inforce/pj-axi`，否則打 `pj-axi` 可能還是跑到舊的那一份。
+
+### 從原始碼安裝
+
+#### 需求
 
 - **Node.js ≥ 23.6**，建議裝 LTS 版（目前是 24.x）。檢查方式：開新的終端機，執行 `node --version`，顯示的版號低於 23.6、或出現「找不到 node」，就到 https://nodejs.org 下載 LTS 安裝，裝完重開終端機再看一次。
 - [pnpm](https://pnpm.io/)：還沒有的話先執行 `npm install -g pnpm`（npm 隨 Node.js 一起安裝）。
 - 一把個人的 LawPJ API key，且能連到 LawPJ（公司內網／VPN）
 
-### 步驟
+#### 步驟
 
 1. **設定 pnpm 的全域目錄（只需做一次）**：
 
@@ -64,7 +80,7 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 
 4. **驗證**：重開終端機後執行 `pj-axi doctor`（見下方「驗證」）。
 
-`pj-axi` 指令其實是 pnpm 在第 3 步產生的啟動檔（`pj-axi.cmd` 與 `pj-axi.ps1`）。它只做一件事：呼叫 `node` 去執行 clone 目錄裡的 TypeScript 原始碼。pj-axi 沒有編譯成執行檔，所以電腦上一定要有 Node.js。
+這種裝法的 `pj-axi` 指令是 pnpm 在第 3 步產生的啟動檔（`pj-axi.cmd` 與 `pj-axi.ps1`）。它只做一件事：呼叫 `node` 去執行 clone 目錄裡的 TypeScript 原始碼，所以電腦上一定要有 Node.js。
 
 不想裝全域的話，也可以在 clone 目錄內用 `node src/cli/main.ts <指令>` 代替 `pj-axi <指令>`（同樣需要 Node.js）。
 
@@ -95,12 +111,17 @@ API key 是個人憑證，請勿分享、貼進對話或 commit。環境變數�
 pj-axi doctor
 ```
 
-逐項列出 Node 版本、pj-axi 版本、金鑰、網址、連線與身分是 `ok` 還是 `fail`，`fail` 的那一列附處理方式。全部 `ok` 之後，不帶參數的 `pj-axi` 會顯示你是誰、未結案數、今天已登的工時。
+逐項列出 Node 版本（執行檔顯示它內含的版本）、pj-axi 版本、金鑰、網址、連線與身分是 `ok` 還是 `fail`，`fail` 的那一列附處理方式。全部 `ok` 之後，不帶參數的 `pj-axi` 會顯示你是誰、未結案數、今天已登的工時。
 
 ### 更新與版本
 
+`pj-axi --version` 顯示目前的版號與 git commit。同事一律跟**發版標籤**更新：只會拿到已發版的改動，main 上還沒發版的修正要等下一版。
+
+**執行檔**：到[最新版 Release](https://github.com/ZZ0075-Inforce/pj-axi/releases/latest) 下載新的 `pj-axi.exe` 蓋掉舊檔，再照安裝步驟 3 解除封鎖，跑 `pj-axi doctor`。有裝 skill 的一併更新（見下方 skill 一節）。
+
+**原始碼**（在 clone 目錄內）：
+
 ```
-pj-axi --version                  # 版號（讀 package.json）與目前的 git commit
 git fetch --tags                  # 在 clone 目錄內取得最新的版本標籤
 git tag --sort=-v:refname         # 列出所有版本，第一行是最新的
 git checkout <最新的版本標籤>      # 例如 v0.2.0，以上一行列出的為準
@@ -108,8 +129,8 @@ pnpm install --frozen-lockfile    # 相依套件可能跟著版本變，每次�
 pj-axi doctor                     # 確認更新後仍然全部 ok
 ```
 
-同事一律跟**發版標籤**更新：只會拿到已發版的改動，main 上還沒發版的修正要等下一版。切到標籤後 `git` 會顯示 detached HEAD，這是正常的。
-每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版一起發；每版改了什麼見 [CHANGELOG.md](CHANGELOG.md)。[Releases](https://github.com/ZZ0075-Inforce/pj-axi/releases) 只放版本說明，不附執行檔。
+切到標籤後 `git` 會顯示 detached HEAD，這是正常的。
+每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版一起發；每版改了什麼見 [CHANGELOG.md](CHANGELOG.md)。[Releases](https://github.com/ZZ0075-Inforce/pj-axi/releases) 放版本說明；v0.2.1 起附 `pj-axi.exe` 與 `pj-axi-skill.zip`。
 
 ## 回報問題
 
@@ -216,9 +237,10 @@ pj-axi ref activities
 | 現象 | 處理 |
 |---|---|
 | 不知道哪裡沒設好 | 跑 `pj-axi doctor`，照 `fail` 那幾列的 `fix` 處理 |
-| `node_too_old` | Node.js 低於 23.6，升級後重開終端機 |
+| `node_too_old` | 從原始碼安裝的才會出現：Node.js 低於 23.6，升級後重開終端機 |
 | `ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH` | 還沒做安裝步驟 1 的 `pnpm setup`。執行它、重開終端機，再重跑安裝步驟 3 |
-| 找不到 `pj-axi` 指令 | 全域安裝沒成功，或終端機是在安裝前開的；重開終端機後跑 `pj-axi doctor` |
+| 找不到 `pj-axi` 指令 | 終端機是在安裝前開的，重開一個。仍找不到：執行檔確認資料夾有加進 PATH（安裝步驟 4）；原始碼安裝確認全域安裝有成功 |
+| Windows 或防毒擋下 `pj-axi.exe`，或執行後沒有任何輸出 | 執行檔沒有簽章。先照安裝步驟 3 解除封鎖；仍被擋就開 issue 回報，不要自行關掉防毒 |
 | `no_api_key` | `LAWPJ_API_KEY` 沒設，或設完沒重開終端機 |
 | `unauthorized` | API key 錯誤，或該帳號沒有 REST API 權限；到「我的帳戶」重新確認 |
 | `code: network`（逾時、連線被拒、找不到網域） | 訊息後半是實際原因。確認在公司內網或 VPN，並檢查 `LAWPJ_BASE_URL`；伺服器只是慢就調大 `LAWPJ_TIMEOUT_MS` |
@@ -235,7 +257,15 @@ pj-axi ref activities
 
 `skill/` 是給 Claude Code 用的 skill（`/inforce:pj-axi`）：代理依你的一句話判斷要查規格、查工時、建立或更新 issue，並遵守預覽 → 確認 → apply 的流程。
 
-安裝方式二選一，都是把本 repo 的 `skill/` 目錄用 junction 連結成名為 `pj-axi` 的目錄，然後重開 Claude Code 生效。`<clone 的絕對路徑>` 換成你 clone 的資料夾（PowerShell，不需要系統管理員權限）：
+**用執行檔安裝的人**：從同一版 Release 下載 `pj-axi-skill.zip`，解壓到個人的 Claude Code skills 目錄（PowerShell），然後重開 Claude Code：
+
+```
+Expand-Archive -Force "$HOME\Downloads\pj-axi-skill.zip" -DestinationPath "$HOME\.claude\skills"
+```
+
+更新時下載新版再執行同一行。有公司的 `inforce` plugin 時，把 `-DestinationPath` 換成該 plugin 的 skills 目錄。原本用下面的連結方式裝過的，先在檔案總管刪掉 `pj-axi` 這個連結，否則解壓會寫進原本的 clone。
+
+**從原始碼安裝的人**：二選一，都是把本 repo 的 `skill/` 目錄用 junction 連結成名為 `pj-axi` 的目錄，然後重開 Claude Code 生效。`<clone 的絕對路徑>` 換成你 clone 的資料夾（PowerShell，不需要系統管理員權限）：
 
 **A. 沒有公司的 `inforce` plugin**：連結到個人的 Claude Code skills 目錄 `~/.claude/skills/`（Windows 是 `%USERPROFILE%\.claude\skills\`）。依 [Claude Code 的 skills 文件](https://code.claude.com/docs/en/skills)，個人 skill 放在 `~/.claude/skills/<skill-name>/SKILL.md`，目錄名稱要與 skill 的名稱相同。
 
