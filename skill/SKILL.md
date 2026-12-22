@@ -1,8 +1,7 @@
 ---
 name: pj-axi
-description: 操作 LawPJ（Easy Redmine）——查 issue 內容／變更歷史／附件／需求單正本並反覆確認規格、查專案層級個人工時；列今天動過的 issue 並登工時；依大綱建立含父子結構的 issue tree（含建在里程碑底下）；依內建範本建／回填「[PG]上線 checklist」；更新既有 issue（寫進概述〔預設〕、明確要求才加討論、改狀態、換指派、上傳截圖、整張需求單做完時一次改已解決）。
+description: 操作 LawPJ（公司的 Easy Redmine）。提到需求單號 ITX###-### 或 LawPJ issue 編號，要讀規格、附件、變更歷史，建立或更新 issue，建「[PG]上線 checklist」，查工時或登工時，或要跑 pj-axi 指令時用。原因不明的錯誤或異常走 inforce:debug。
 argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時／建立＋大綱／更新＋要改什麼）"
-disable-model-invocation: true
 ---
 
 # inforce-pj-axi
