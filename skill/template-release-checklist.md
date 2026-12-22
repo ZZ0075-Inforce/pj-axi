@@ -81,7 +81,7 @@ h4. 5. 異常處理
 ```
 
 **欄位怎麼填、各 issue 的規則都不寫在這裡**：hash 表的欄位規則、「SE上版程式」「DBA上線」兩張 issue 的改法（挑哪張、標題、指派、日期、概述），
-以 inforce 知識庫 `conventions.md`「上線」為準（§1、§2）；整條上線尾段由 `/inforce:release` 照順序執行，寫入一樣走 `mode-update.md` 的確認閘。
+以 inforce 知識庫 `conventions.md`「上線」為準（§1、§2；有安裝 inforce plugin 才有這份知識庫）；整條上線尾段由 `/inforce:release`（有安裝 inforce plugin 才用）照順序執行，寫入一樣走 `mode-update.md` 的確認閘。
 「DBA上線」issue 寫入 DML 時用 `description` 整段取代（`mode-update.md` 的例外，同下面的進度回填）。
 
 ## 進度回填（走 `mode-update.md`）
