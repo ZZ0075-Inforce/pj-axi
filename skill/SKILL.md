@@ -1,6 +1,6 @@
 ---
 name: pj-axi
-description: 操作 LawPJ（公司的 Easy Redmine）。提到需求單號 ITX###-### 或 LawPJ issue 編號，要讀規格、附件、變更歷史，建立或更新 issue，建「[PG]上線 checklist」，查工時或登工時，或要跑 pj-axi 指令時用。原因不明的錯誤或異常走 inforce:debug。
+description: 操作 LawPJ（公司的 Easy Redmine）。提到需求單號 ITX###-### 或 LawPJ issue 編號，要讀規格、附件、變更歷史，建立或更新 issue，建「[PG]上線 checklist」，查工時或登工時，或要跑 pj-axi 指令時用。原因不明的錯誤或異常，有安裝 inforce plugin 時走 inforce:debug。
 argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時／建立＋大綱／更新＋要改什麼）"
 ---
 
@@ -12,10 +12,10 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 | 使用者的重點是… | 走 |
 |----------------|----|
-| 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md`（原因不明的錯誤或異常，看完內容就轉 `/inforce:debug`，見該檔） |
+| 「這張單在講什麼／要我做什麼」——看需求內容、要開始做某單、改 bug、列我指派的 issue、看變更歷史、讀附件與需求單正本 | Read `mode-spec.md`（原因不明的錯誤或異常，看完內容就轉 `/inforce:debug`，有安裝 inforce plugin 才用，見該檔） |
 | 「我花了多少時間／哪些專案有我的工時」——查某(些)專案的個人耗時 | Read `mode-hours.md` |
 | 依大綱**建立**一批 issue（含父子 tree、建在某需求單或某 issue／里程碑底下） | Read `mode-create.md` |
-| 建或回填 **`[PG]上線 checklist`**（上線步驟、hash 表）；把需求單的 **「DBA上線」issue 改成資料庫異動申請**、**「SE上版程式」issue 改名**（規則在 inforce 知識庫 `conventions.md`「上線」） | Read `template-release-checklist.md`，再照它指的 `mode-create.md`／`mode-update.md` |
+| 建或回填 **`[PG]上線 checklist`**（上線步驟、hash 表）；把需求單的 **「DBA上線」issue 改成資料庫異動申請**、**「SE上版程式」issue 改名**（規則在 inforce 知識庫 `conventions.md`「上線」，有安裝 inforce plugin 才用） | Read `template-release-checklist.md`，再照它指的 `mode-create.md`／`mode-update.md` |
 | **改**既有 issue——寫進概述（預設）、回覆／加討論（僅明確要求時）、改狀態、改優先級、換指派、改日期、上傳截圖、關掉它、整張需求單做完一次改已解決 | Read `mode-update.md` |
 | **登工時**——「幫我填今天的工時」「今天我做了哪些單」 | 本檔「登工時」一節（不必載入模式檔） |
 
@@ -29,7 +29,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 ## 工具：一律用 `pj-axi`，不要手刻 curl
 
-所有 LawPJ 操作都走 `pj-axi` 指令（repo 即 `<pj-axi repo>`，已在 PATH；Bash／PowerShell 皆可直接呼叫）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件要用原檔名下載、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
+所有 LawPJ 操作都走 `pj-axi` 指令（`<pj-axi repo>` 指 README「安裝」步驟 `git clone` 出來的資料夾絕對路徑，不知道就請使用者提供；`pj-axi` 已在 PATH，Bash／PowerShell 皆可直接呼叫）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件要用原檔名下載、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
 
 - **用法以 `pj-axi <指令> --help` 為準**（含 plan JSON 格式、可改欄位）；本 skill 只寫 CLI 管不到的工作規則。`pj-axi --help` 列全部指令。
 - `pj-axi`（不帶參數）：我是誰、未結案數、今天已登工時。

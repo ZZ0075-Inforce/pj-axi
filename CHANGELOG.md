@@ -1,0 +1,45 @@
+# 變更紀錄
+
+每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版發布。格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
+
+## 未發版
+
+尚未打 tag 的改動。同事跟發版標籤更新，這裡的改動要等下一版才會拿到。
+
+### 新增
+
+- `pj-axi doctor`：逐項檢查 Node 版本、pj-axi 版本、金鑰、網址、連線與身分，`fail` 的那一列附處理方式（`fix`）。
+- README 補上回報問題、金鑰外洩或換人時的處理方式，以及 skill 的兩種安裝方式。
+- GitHub issue 範本「回報問題」。
+- CI：每個 PR 與 `main` 的推送，在 Windows 與 Ubuntu 上跑 `pnpm test` 與 `pnpm typecheck`。
+- `AGENTS.md`：開發規則、檢查門檻與發版步驟。
+
+### 變更
+
+- 逾時預設 30 秒；上傳與下載附件 120 秒。可用 `LAWPJ_TIMEOUT_MS` 統一覆蓋。
+- 連不上、逾時時，錯誤訊息會給出實際原因與處理方式，不再只顯示 `fetch failed`。
+- 寫入送出後才斷線或逾時，會回報「結果不明，可能已寫入」，並提示先查現況、不要直接重跑。
+- `--version` 同時顯示 git commit。
+
+### 修正
+
+- 從 stdin（`--plan -`）傳入、中文已被換成問號的 plan 會被擋下，回傳 `invalid_input`。
+- 錯誤回應的 `errors` 項目不再顯示成 `[object Object]`。
+- `issue update` 預覽補上 `done_ratio` 前後對照。
+- `gantt`：寫回前擋下沒填預估工時的 issue；422 的說明不再列誤導的猜測。
+
+### 文件
+
+- README 移除對內部 repo 相對路徑的假設，改為對外可讀的說明。
+- `template-release-checklist` 的骨架由開發 session 在 merge 時建立。
+- LawPJ 的 API 不給改、不給刪討論的實測結果寫進 README 的注意事項（見 `docs/api-notes.md`）。
+
+### 其他
+
+- `upload` 一次可傳多個檔案，共用一個小標題與一則討論。
+- `issue create` 的 requirement 模式接受純數字的 `project_id`；預覽補上 `--full`。
+- skill：開放 session 自己叫用；原因不明的錯誤或異常單，看完內容轉 `inforce:debug`。
+
+## v0.1.0（2026-11-05）
+
+第一個版本。

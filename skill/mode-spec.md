@@ -49,12 +49,12 @@ pj-axi attachment get 125703 --out <scratchpad>  # 下載（保留原檔名）
 - feed 一次最多 15 筆：`help[]` 若提示「可能還有更舊的」，照它給的 `--before` 再撈一批。
 - **圖片／PDF 下載到 scratchpad 後，用 Read 工具直接看**（Read 原生 render 圖片與 PDF，不靠 OCR、不用猜內容）；Word／Excel 用 `markitdown` 或 `office2text` 轉文字。目標是把內容 **render 出來看到**，不是列檔名了事；只有圖真的判讀不出、或需要業務語意時，才**列出 filename 反問使用者**。
 
-## 錯誤或異常的單：轉 `inforce:debug`，不進 A4
+## 錯誤或異常的單：轉 `inforce:debug`（有安裝 inforce plugin 才用），不進 A4
 
 看完內容後，單子是在回報錯誤訊息、資料不對或功能失效，而且**原因還沒查明**（例：「灌檔上傳失敗」「業代查不到自己」），就不要在這裡往下追：
 
 1. 給一段摘要：症狀、畫面或批次、錯誤代碼、附件裡看到的重點。
-2. 用 Skill 工具叫用 `inforce:debug`，參數 `#<issue id>`，照它往下追：它會先查舊案，結案寫進除錯案例庫。
+2. 用 Skill 工具叫用 `inforce:debug`（沒有安裝 inforce plugin 就略過這步，改把摘要回報使用者），參數 `#<issue id>`，照它往下追：它會先查舊案，結案寫進除錯案例庫。
 
 使用者說只要看內容，或原因已經清楚、只差照著改 → 照常往 A4。
 

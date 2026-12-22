@@ -319,7 +319,7 @@ describe("update", () => {
     const setup = (readBack?: (stored: string) => string) => {
       let stored = "原文\r\n";
       const { fetch, calls } = fakeFetch({
-        "GET /users/current.json": { body: { user: { id: 651, login: "ZZ0075" } } },
+        "GET /users/current.json": { body: { user: { id: 651, login: "ZZ0000" } } },
         "GET /issue_statuses.json": { body: { issue_statuses: [] } },
         "GET /issues/7.json": () => ({
           body: { issue: { id: 7, subject: "s", project: { id: 1, name: "P" }, tracker: { id: 5, name: "任務" }, status: { id: 1, name: "新建立" }, description: readBack ? readBack(stored) : stored } },
@@ -336,12 +336,12 @@ describe("update", () => {
       const { client, calls } = setup();
       const targets = [{ key: 7, fields: { notes: "n", description_append: "AI 補充\n第二行" } }];
       const [p] = await previewUpdates(client, targets);
-      expect(p!.after.descriptionAppend).toMatch(/^h4\. ▼ \d{4}-\d{2}-\d{2} ZZ0075\r\n\r\nAI 補充\r\n第二行$/);
+      expect(p!.after.descriptionAppend).toMatch(/^h4\. ▼ \d{4}-\d{2}-\d{2} ZZ0000\r\n\r\nAI 補充\r\n第二行$/);
       expect(calls.some((c) => c.method !== "GET")).toBe(false);
       const { results } = await applyUpdates(client, targets);
       const put = JSON.parse(String(calls.find((c) => c.method === "PUT")!.init.body)) as { issue: Record<string, unknown> };
       expect(Object.keys(put.issue).sort()).toEqual(["description", "notes"]);
-      expect(String(put.issue.description)).toMatch(/^原文\r\n\r\nh4\. ▼ .+ ZZ0075\r\n\r\nAI 補充\r\n第二行$/);
+      expect(String(put.issue.description)).toMatch(/^原文\r\n\r\nh4\. ▼ .+ ZZ0000\r\n\r\nAI 補充\r\n第二行$/);
       expect(results[0]).toEqual({ key: 7, ok: true, changed: ["description_append", "notes"] });
     });
 
@@ -491,10 +491,10 @@ describe("uploads", () => {
   });
 
   describe("附加到概述", () => {
-    const block = buildDescriptionBlock({ date: "2026-09-23", login: "ZZ0075", text: "錯誤畫面\n第二行", filename: "a.png" });
+    const block = buildDescriptionBlock({ date: "2026-09-23", login: "ZZ0000", text: "錯誤畫面\n第二行", filename: "a.png" });
 
     it("補充段：h4 標題、空行、文字（換成 CRLF）、嵌圖；沒文字就省略文字行；非圖片用 attachment:", () => {
-      expect(block).toBe("h4. ▼ 2026-09-23 ZZ0075\r\n\r\n錯誤畫面\r\n第二行\r\n!a.png!");
+      expect(block).toBe("h4. ▼ 2026-09-23 ZZ0000\r\n\r\n錯誤畫面\r\n第二行\r\n!a.png!");
       expect(buildDescriptionBlock({ date: "2026-09-23", login: "u", text: "  ", filename: "a.png" })).toBe(
         "h4. ▼ 2026-09-23 u\r\n\r\n!a.png!",
       );
@@ -509,7 +509,7 @@ describe("uploads", () => {
 
     it("planUpload：預設 notes 模式不變；description 模式不送 notes、要 login", () => {
       expect(planUpload("a.png", "看這裡")).toEqual({ filename: "a.png", contentType: "image/png", target: "notes", notes: "看這裡\n\n!a.png!" });
-      const p = planUpload("a.png", "看這裡", { target: "description", login: "ZZ0075", date: "2026-09-23" });
+      const p = planUpload("a.png", "看這裡", { target: "description", login: "ZZ0000", date: "2026-09-23" });
       expect(p.target).toBe("description");
       expect(p.notes).toBeUndefined();
       expect(p.descriptionBlock).toContain("看這裡\r\n!a.png!");
