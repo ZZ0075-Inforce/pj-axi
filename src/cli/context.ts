@@ -7,23 +7,76 @@ import {
   createClient,
   type CurrentUser,
   currentUser,
+  type FetchInit,
   type FetchLike,
+  type FetchResponse,
   LawpjError,
 } from "../core/index.ts";
 
 export type Ctx = { client: Client; me(): Promise<CurrentUser> };
 
-export function makeCtx(env: NodeJS.ProcessEnv = process.env, fetchImpl: FetchLike = globalThis.fetch as FetchLike): Ctx {
+export const TIMEOUT_MS = 30_000;
+export const FILE_TIMEOUT_MS = 120_000;
+/** 附件的上傳（`/uploads.json`）與下載（content_url）要傳整個檔案。 */
+const FILE_URL = /\/uploads\.json|\/attachments\/download\//;
+
+type AbortableFetch = (url: string, init?: FetchInit & { signal?: AbortSignal }) => Promise<FetchResponse>;
+
+function timeoutOverride(env: NodeJS.ProcessEnv): number | undefined {
+  const text = (env.LAWPJ_TIMEOUT_MS ?? "").trim();
+  if (!text) return undefined;
+  const ms = Number(text);
+  // 上限是 node 計時器能收的最大值，超過會變成幾乎立刻逾時
+  if (!Number.isInteger(ms) || ms <= 0 || ms > 2_147_483_647) {
+    throw new LawpjError("invalid_input", `環境變數 LAWPJ_TIMEOUT_MS 要是正整數（毫秒）：${text}`);
+  }
+  return ms;
+}
+
+/**
+ * 給 fetch 加逾時。內容在這裡就整包讀完：逾時與斷線也可能發生在收到狀態之後，
+ * 要從 fetch 丟出去，core 才會歸成 `network`（寫入則是「結果不明」）。
+ */
+function withTimeout(base: AbortableFetch, override: number | undefined): FetchLike {
+  return async (url, init) => {
+    const ms = override ?? (FILE_URL.test(url) ? FILE_TIMEOUT_MS : TIMEOUT_MS);
+    const signal = AbortSignal.timeout(ms);
+    try {
+      const res = await base(url, { ...init, signal });
+      // 被拒的回應讀不到內文時，仍以狀態碼回報：伺服器已經明確說沒做
+      const body = await res.arrayBuffer().catch((e: unknown) => {
+        if (!res.ok) return new ArrayBuffer(0);
+        throw e;
+      });
+      return { ok: res.ok, status: res.status, text: async () => new TextDecoder().decode(body), arrayBuffer: async () => body };
+    } catch (e) {
+      if (signal.aborted) throw new Error(`逾時（超過 ${ms / 1000} 秒沒有回應）`);
+      throw e;
+    }
+  };
+}
+
+export function makeCtx(env: NodeJS.ProcessEnv = process.env, fetchImpl: AbortableFetch = globalThis.fetch as AbortableFetch): Ctx {
   const apiKey = (env.LAWPJ_API_KEY ?? "").trim();
   if (!apiKey) throw new LawpjError("no_api_key", "未設定環境變數 LAWPJ_API_KEY", { hint: API_KEY_HINT });
-  const client = createClient({ apiKey, fetch: fetchImpl, baseUrl: env.LAWPJ_BASE_URL });
+  const client = createClient({ apiKey, fetch: withTimeout(fetchImpl, timeoutOverride(env)), baseUrl: env.LAWPJ_BASE_URL });
   let cached: Promise<CurrentUser> | undefined;
   return { client, me: () => (cached ??= currentUser(client)) };
 }
 
+/** 讀使用者給的檔案；讀不到是輸入錯誤，不是程式錯誤。 */
+export function readInput(path: string, what: string): Buffer {
+  try {
+    return readFileSync(path);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    throw new LawpjError("invalid_input", code === "ENOENT" ? `找不到${what}：${path}` : `讀不到${what}（${code}）：${path}`);
+  }
+}
+
 /** 讀 JSON 輸入：路徑，或 `-` 讀 stdin。中文與換行一律走檔案，別塞命令列。 */
 export function readJson(pathOrDash: string): unknown {
-  const text = pathOrDash === "-" ? readFileSync(0, "utf8") : readFileSync(pathOrDash, "utf8");
+  const text = pathOrDash === "-" ? readFileSync(0, "utf8") : readInput(pathOrDash, " plan 檔").toString("utf8");
   let plan: unknown;
   try {
     plan = JSON.parse(text.replace(/^﻿/, ""));

@@ -1,6 +1,5 @@
 // issue get｜list｜search｜create｜update｜resolve
 
-import { readFileSync } from "node:fs";
 import {
   applyCreatePlan,
   applyResolve,
@@ -9,6 +8,7 @@ import {
   getIssue,
   type Issue,
   type IssueInclude,
+  isUnknownOutcome,
   listIssues,
   parseIssueId,
   previewResolve,
@@ -33,7 +33,7 @@ import {
   needPositional,
   str,
 } from "../command.ts";
-import { readJson } from "../context.ts";
+import { readInput, readJson } from "../context.ts";
 import { compact, print, truncate, UsageError } from "../output.ts";
 
 const LIST_EXTRA_FIELDS = ["tracker", "assignee", "start", "due", "estimated", "spent", "updated", "parent", "url"];
@@ -231,6 +231,17 @@ function resultRows(rs: CreateResult[], depth = 0, out: Record<string, unknown>[
   return out;
 }
 
+/** 結果不明的節點掛在哪些父 issue 下（undefined＝需求單頂層）。 */
+function unknownParents(rs: CreateResult[], parent: number | undefined, out = new Set<number | undefined>()) {
+  for (const r of rs) {
+    if (isUnknownOutcome(r.error)) out.add(parent);
+    unknownParents(r.children ?? [], r.id, out);
+  }
+  return out;
+}
+
+const journalHelp = (ids: number[]) => ids.map((id) => `看變更紀錄確認有沒有寫進去：pj-axi issue get ${id} --journals --details`);
+
 export const issueCreate: Command = {
   name: "issue create",
   summary: "依 plan 建立 issue tree（預設只預覽，--apply 才寫入；issue 刪不掉）",
@@ -262,7 +273,18 @@ export const issueCreate: Command = {
       return;
     }
     const { results, summary } = await applyCreatePlan(c.client, plan, target);
-    const help = summary.fail ? ["把失敗的子樹重組成新 plan 再跑一次（成功的不要重建）"] : [];
+    const unknown = [...unknownParents(results, target.parentIssueId)];
+    const help = unknown.length
+      ? [
+          ...unknown.map(
+            (parent) =>
+              `先查有沒有建出來：pj-axi issue list ${parent ? `--parent ${parent}` : `--project ${target.projectId}`} --anyone --status all`,
+          ),
+          "結果不明的筆可能已經建立（issue 刪不掉）；查過確認沒建出來之前，不要再送",
+        ]
+      : summary.fail
+        ? ["把失敗的子樹重組成新 plan 再跑一次（成功的不要重建）"]
+        : [];
     print({ mode: "applied", target: targetOut, summary, results: resultRows(results) }, help);
     if (summary.fail) process.exitCode = 1;
   },
@@ -315,6 +337,7 @@ export const issueUpdate: Command = {
       return;
     }
     const { results, summary } = await applyUpdates(c.client, targets);
+    const unknown = results.filter((r) => isUnknownOutcome(r.error)).map((r) => r.key);
     print(
       {
         mode: "applied",
@@ -323,9 +346,11 @@ export const issueUpdate: Command = {
           compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
       },
-      summary.fail
-        ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", `看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]
-        : [`看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`],
+      unknown.length
+        ? journalHelp(unknown)
+        : summary.fail
+          ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", `看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`]
+          : [`看變更紀錄：pj-axi issue get ${targets[0]!.key} --journals`],
     );
     if (summary.fail) process.exitCode = 1;
   },
@@ -364,7 +389,7 @@ export const issueResolve: Command = {
         }),
     );
     const notesFile = str(v["notes-file"]);
-    const notes = notesFile ? readFileSync(notesFile, "utf8").trim() : undefined;
+    const notes = notesFile ? readInput(notesFile, " --notes-file 指定的檔案").toString("utf8").trim() : undefined;
     const c = ctx();
     const project = /^\d+$/.test(arg) ? { id: Number(arg), name: "" } : await resolveProject(c.client, arg);
     const preview = await previewResolve(c.client, project.id);
@@ -403,6 +428,7 @@ export const issueResolve: Command = {
     }
     if (toSend.length === 0) throw new UsageError("沒有可送的 issue（先不帶 --apply 看 send 欄的原因）");
     const { results, summary } = await applyResolve(c.client, toSend, preview.status.id, { notes });
+    const unknown = results.filter((r) => isUnknownOutcome(r.error)).map((r) => r.key);
     print(
       {
         mode: "applied",
@@ -412,7 +438,9 @@ export const issueResolve: Command = {
           compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
       },
-      summary.fail
+      unknown.length
+        ? journalHelp(unknown)
+        : summary.fail
         ? ["notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試", ...(notes ? ["重送時別再帶 --notes-file（第一次已寫入）"] : [])]
         : [`pj-axi issue list --project ${arg} --status closed --limit 10`],
     );

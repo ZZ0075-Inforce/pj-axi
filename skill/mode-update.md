@@ -108,7 +108,7 @@ pj-axi issue update --plan "<plan.json>" --apply
 
 - `ok: true`：送出的欄位全部生效，不必再手動讀回。
 - `ok: false` 且有 `notApplied`：伺服器回成功、但這些欄位讀回沒變——`status_id` 多半是 workflow 不允許這個轉換，`priority_id` 可能是欄位對你的角色唯讀，或父 issue 的優先級由子任務推導。**原樣告訴使用者哪個欄位沒生效**，不要自己換狀態重試；要重送時 plan 裡**拿掉 `notes`**（第一次已經寫進去了，再送會重複貼）。
-- `ok: false` 只有 `error`：PUT 本身失敗（例如 422），這筆什麼都沒寫。
+- `ok: false` 只有 `error`：PUT 本身失敗（例如 422），這筆什麼都沒寫——**例外**是 `error` 含 `結果不明，可能已寫入` 或 `PUT 成功但讀回失敗`：可能（或確定）已寫入，先 `pj-axi issue get <id> --journals --details` 看變更紀錄，不要直接重送。
 
 想看討論落在哪筆 journal、確認沒誤改其他欄位時，才用 `pj-axi issue get <id> --journals --details`（討論已排成時間正序，最後一筆就是剛送的）。
 

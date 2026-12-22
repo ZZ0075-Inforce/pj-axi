@@ -62,7 +62,10 @@ export LAWPJ_API_KEY="<你的 API key>"
 
 API key 是個人憑證，請勿分享、貼進對話或 commit。
 
-選用：`LAWPJ_BASE_URL` 可改連其他 LawPJ／Redmine 網址（預設即公司的 LawPJ）。
+選用：
+
+- `LAWPJ_BASE_URL`：改連其他 LawPJ／Redmine 網址（預設即公司的 LawPJ）。
+- `LAWPJ_TIMEOUT_MS`：每個請求最多等多久（毫秒）。不設時是 30 秒，上傳與下載附件 120 秒；設了就全部用這個值。
 
 ### 驗證
 
@@ -178,7 +181,10 @@ pj-axi ref activities
 |---|---|
 | `no_api_key` | `LAWPJ_API_KEY` 沒設，或設完沒重開終端機 |
 | `unauthorized` | API key 錯誤，或該帳號沒有 REST API 權限；到「我的帳戶」重新確認 |
-| 連線逾時／連不上 | 確認在公司內網或 VPN |
+| `code: network`（逾時、連線被拒、找不到網域） | 訊息後半是實際原因。確認在公司內網或 VPN，並檢查 `LAWPJ_BASE_URL`；伺服器只是慢就調大 `LAWPJ_TIMEOUT_MS` |
+| `結果不明，可能已寫入` | 寫入送出後才斷線或逾時。**不要直接重跑**（issue 刪不掉，工時會重複登）：先照 `help[]` 的指令查，確認沒寫進去才重送那幾筆 |
+| `PUT 成功但讀回失敗` | 已經寫進去、只是沒核對到；先看該 issue，不要直接重送 |
+| 回應是 HTML 頁面 | 可能被公司代理或登入頁攔下；檢查網路與 `LAWPJ_BASE_URL` |
 | 寫入的中文變問號或亂碼 | 把 plan 寫成 UTF-8 檔案後用 `--plan <檔案路徑>` 傳入，不要用管線，也不要直接在命令列帶中文 |
 | `--plan -` 回 `invalid_input`「變成問號或亂碼」 | 傳入途中文字已經壞掉（常見於 Windows PowerShell 管線）；改用 UTF-8 檔案。內容本來就是純英文又有 `??` 時，同樣改用檔案 |
 | PowerShell 把輸出接到變數或管線後中文是亂碼 | 先執行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` |

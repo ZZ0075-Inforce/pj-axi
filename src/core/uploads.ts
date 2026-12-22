@@ -205,7 +205,7 @@ export async function downloadAttachment(client: Client, a: Attachment): Promise
   const bytes = await client.getBytes(a.contentUrl);
   const head = String.fromCharCode(...bytes.slice(0, 15)).toLowerCase();
   if (head.startsWith("<!doctype html") || head.startsWith("<html")) {
-    throw new LawpjError("http_error", `下載 ${a.filename} 拿到的是 HTML 頁面而不是檔案`);
+    throw new LawpjError("http_error", `下載 ${a.filename} 拿到的是 HTML 頁面而不是檔案`, { hint: "可能是公司代理或登入頁。" });
   }
   return bytes;
 }

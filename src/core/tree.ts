@@ -1,7 +1,7 @@
 // 依大綱批次建立含父子結構的 issue tree（原 redmine_issue_tree.py 的 create）。
 // 流程：validate（純函式）→ resolve（查目標，不寫）→ apply（深度優先建立、逐筆失敗續跑）。
 
-import { type Client, LawpjError } from "./client.ts";
+import { type Client, isUnknownOutcome, LawpjError } from "./client.ts";
 import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl } from "./issues.ts";
@@ -191,13 +191,13 @@ export type CreateResult = {
   children?: CreateResult[];
 };
 
-function skipped(tree: ValidNode[]): CreateResult[] {
+function skipped(tree: ValidNode[], reason: string): CreateResult[] {
   return tree.map((n) => ({
     subject: n.fields.subject,
     ok: false,
     skipped: true,
-    error: "父節點建立失敗，略過",
-    children: n.children.length ? skipped(n.children) : undefined,
+    error: reason,
+    children: n.children.length ? skipped(n.children, reason) : undefined,
   }));
 }
 
@@ -228,7 +228,9 @@ export async function applyCreatePlan(
         if (node.children.length) r.children = await walk(node.children, id);
       } catch (e) {
         r.error = e instanceof Error ? e.message : String(e);
-        if (node.children.length) r.children = skipped(node.children);
+        if (node.children.length) {
+          r.children = skipped(node.children, isUnknownOutcome(r.error) ? "父節點結果不明，略過" : "父節點建立失敗，略過");
+        }
       }
       out.push(r);
     }

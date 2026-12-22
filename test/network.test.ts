@@ -1,0 +1,247 @@
+// 連不上、逾時、寫入後斷線時的訊息。每個測試註明它對應的需求（「需求 N」＝任務目標的做法要點 N）。
+
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FILE_TIMEOUT_MS, makeCtx, TIMEOUT_MS } from "../src/cli/context.ts";
+import { main } from "../src/cli/main.ts";
+import type { FetchLike } from "../src/core/index.ts";
+import { fakeFetch, type Route } from "./fake-fetch.ts";
+
+const ENV = { LAWPJ_API_KEY: "x" };
+
+/** node 26 的 fetch 實際丟出的形狀：訊息固定是 fetch failed，原因在 cause。 */
+const fetchFailed = (code: string, message: string) => () => {
+  throw new TypeError("fetch failed", { cause: Object.assign(new Error(message), { code }) });
+};
+const refused = fetchFailed("ECONNREFUSED", "connect ECONNREFUSED 127.0.0.1:9");
+const dropped = fetchFailed("UND_ERR_SOCKET", "other side closed");
+
+/** 收了請求但永遠不回應，只認逾時訊號。 */
+const hang: FetchLike = (_url, init) =>
+  new Promise((_resolve, reject) => {
+    const { signal } = init as { signal: AbortSignal };
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+
+async function run(argv: string[], fetch: FetchLike, env: Record<string, string> = {}) {
+  let out = "";
+  const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+    out += String(chunk);
+    return true;
+  });
+  const code = await main(argv, () => makeCtx({ ...ENV, ...env }, fetch));
+  spy.mockRestore();
+  return { code, out };
+}
+
+const routes = (r: Record<string, Route>) => fakeFetch(r).fetch;
+
+function file(name: string, content: unknown): string {
+  const path = join(mkdtempSync(join(tmpdir(), "pj-axi-net-")), name);
+  writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
+  return path;
+}
+
+const issue = (id: number, subject: string) => ({
+  issue: {
+    id,
+    subject,
+    project: { id: 7, name: "P" },
+    tracker: { id: 5, name: "任務" },
+    status: { id: 1, name: "新建立" },
+  },
+});
+
+const statuses: Route = { body: { issue_statuses: [{ id: 1, name: "新建立" }] } };
+
+const createRoutes: Record<string, Route> = {
+  "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
+  "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
+  "GET /issues/50.json": { body: issue(50, "父") },
+};
+
+afterEach(() => {
+  process.exitCode = undefined;
+  vi.restoreAllMocks();
+});
+
+describe("逾時與連不上", () => {
+  it("需求 1：伺服器不回應時，到 LAWPJ_TIMEOUT_MS 就以 network 結束", async () => {
+    const { code, out } = await run(["issue", "get", "1"], hang, { LAWPJ_TIMEOUT_MS: "50" });
+    expect(code).toBe(1);
+    expect(out).toContain("code: network");
+    expect(out).toContain("逾時（超過 0.05 秒沒有回應）");
+    expect(out).toContain("確認在公司內網或 VPN，並檢查 LAWPJ_BASE_URL");
+  });
+
+  it("需求 1：預設 30 秒，上傳與下載附件 120 秒", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    const attachment = { id: 3, filename: "a.txt", filesize: 1, content_url: "https://lawpj.lawbroker.com.tw/attachments/download/3/a.txt" };
+    const fetch = routes({
+      "GET /attachments/3.json": { body: { attachment } },
+      "GET /attachments/download/3/a.txt": { text: "a" },
+      "GET /issues/50.json": { body: issue(50, "父") },
+      "POST /uploads.json": { status: 201, body: { upload: { token: "t" } } },
+      "PUT /issues/50.json": {},
+    });
+    await run(["attachment", "get", "3", "--out", mkdtempSync(join(tmpdir(), "pj-axi-net-"))], fetch);
+    expect(spy.mock.calls.map((c) => c[0])).toEqual([TIMEOUT_MS, FILE_TIMEOUT_MS]);
+    spy.mockClear();
+    await run(["upload", "50", file("a.txt", "a"), "--apply"], fetch);
+    expect(spy.mock.calls.map((c) => c[0])).toEqual([TIMEOUT_MS, FILE_TIMEOUT_MS, TIMEOUT_MS]);
+    expect([TIMEOUT_MS, FILE_TIMEOUT_MS]).toEqual([30_000, 120_000]);
+  });
+
+  it("需求 1：LAWPJ_TIMEOUT_MS 不是正整數就直接說明，不送請求", async () => {
+    const { fetch, calls } = fakeFetch({});
+    const { code, out } = await run(["issue", "get", "1"], fetch, { LAWPJ_TIMEOUT_MS: "30s" });
+    expect(code).toBe(1);
+    expect(out).toContain("code: invalid_input");
+    expect(out).toContain("LAWPJ_TIMEOUT_MS");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("需求 2：連線被拒時附上原因與處理方式", async () => {
+    const { code, out } = await run(["issue", "get", "1"], routes({ "GET /issues/1.json": refused }));
+    expect(code).toBe(1);
+    expect(out).toContain("code: network");
+    expect(out).toContain("連線失敗：連線被拒（connect ECONNREFUSED 127.0.0.1:9）");
+    expect(out).toContain("確認在公司內網或 VPN，並檢查 LAWPJ_BASE_URL");
+    expect(out).not.toContain("fetch failed");
+  });
+
+  it("需求 2：查工時盤點連不上時不能報成查無或無權限", async () => {
+    const fetch = routes({ "GET /users/current.json": { body: { user: { id: 1, login: "u" } } }, "GET /search.json": refused });
+    const { code, out } = await run(["hours", "ITG026-040"], fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("code: network");
+    expect(out).not.toContain("noAccess");
+  });
+
+  it("需求 3、6：404 說查無或沒有權限，HTML 回應指向代理或登入頁", async () => {
+    const missing = await run(["issue", "get", "1"], routes({ "GET /issues/1.json": { status: 404 } }));
+    expect(missing.out).toContain("查無或沒有權限");
+    const page = await run(["issue", "get", "1"], routes({ "GET /issues/1.json": { text: "<!DOCTYPE html><html></html>" } }));
+    expect(page.out).toContain("可能是公司代理或登入頁");
+  });
+});
+
+describe("寫入送出後才斷線：結果不明", () => {
+  it("需求 4：issue create 指向父單清單查詢，不建議重跑", async () => {
+    const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子", children: [{ subject: "孫" }] }] });
+    const { code, out } = await run(["issue", "create", "--plan", plan, "--apply"], routes({ ...createRoutes, "POST /issues.json": dropped }));
+    expect(code).toBe(1);
+    expect(out).toContain("POST /issues.json 結果不明，可能已寫入：連線中斷（other side closed）");
+    expect(out).toContain("父節點結果不明，略過");
+    expect(out).toContain("pj-axi issue list --parent 50 --anyone --status all");
+    expect(out).not.toContain("再跑一次");
+  });
+
+  it("需求 4：寫入逾時一樣標結果不明", async () => {
+    const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子" }] });
+    const get = routes(createRoutes);
+    const fetch: FetchLike = (url, init) => (init?.method === "POST" ? hang(url, init) : get(url, init));
+    const { out } = await run(["issue", "create", "--plan", plan, "--apply"], fetch, { LAWPJ_TIMEOUT_MS: "50" });
+    expect(out).toContain("結果不明，可能已寫入：逾時");
+    expect(out).toContain("pj-axi issue list --parent 50 --anyone --status all");
+  });
+
+  it("需求 4：連線被拒代表沒送出，仍是一般失敗、可以重跑", async () => {
+    const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子" }] });
+    const { out } = await run(["issue", "create", "--plan", plan, "--apply"], routes({ ...createRoutes, "POST /issues.json": refused }));
+    expect(out).toContain("連線失敗：連線被拒");
+    expect(out).toContain("再跑一次");
+    expect(out).not.toContain("結果不明");
+  });
+
+  it("需求 4：time create 指向當天工時", async () => {
+    const plan = file("entries.json", { entries: [{ issue_id: 50, hours: 1, activity_id: 9, comments: "測試", spent_on: "2026-12-22" }] });
+    const fetch = routes({
+      "GET /enumerations/time_entry_activities.json": { body: { time_entry_activities: [{ id: 9, name: "開發" }] } },
+      "GET /issues/50.json": { body: issue(50, "父") },
+      "POST /time_entries.json": dropped,
+    });
+    const { code, out } = await run(["time", "create", "--plan", plan, "--apply"], fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("結果不明，可能已寫入");
+    expect(out).toContain("pj-axi time list --date 2026-12-22");
+  });
+
+  it("需求 4：issue update 指向變更紀錄", async () => {
+    const plan = file("plan.json", { targets: [{ key: 50, notes: "已修正" }] });
+    const fetch = routes({ "GET /issues/50.json": { body: issue(50, "父") }, "GET /issue_statuses.json": statuses, "PUT /issues/50.json": dropped });
+    const { code, out } = await run(["issue", "update", "--plan", plan, "--apply"], fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("結果不明，可能已寫入");
+    expect(out).toContain("pj-axi issue get 50 --journals --details");
+  });
+
+  it("需求 4：upload 掛附件時斷線指向 issue；只傳位元組時斷線還沒寫到任何地方", async () => {
+    const base: Record<string, Route> = {
+      "GET /issues/50.json": { body: issue(50, "父") },
+      "POST /uploads.json": { status: 201, body: { upload: { token: "t" } } },
+    };
+    const args = ["upload", "50", file("a.txt", "a"), "--apply"];
+    const attach = await run(args, routes({ ...base, "PUT /issues/50.json": dropped }));
+    expect(attach.out).toContain("PUT /issues/50.json 結果不明，可能已寫入");
+    expect(attach.out).toContain("pj-axi issue get 50 --journals --attachments --full");
+    const bytes = await run(args, routes({ ...base, "POST /uploads.json": dropped }));
+    expect(bytes.out).toContain("POST /uploads.json?filename=a.txt 連線失敗");
+    expect(bytes.out).not.toContain("結果不明");
+  });
+
+  it("需求 4：time delete 指向那一天的工時", async () => {
+    const fetch = routes({
+      "GET /time_entries/8.json": {
+        body: { time_entry: { id: 8, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" }, hours: 1, spent_on: "2026-12-21" } },
+      },
+      "DELETE /time_entries/8.json": dropped,
+    });
+    const { out } = await run(["time", "delete", "8", "--apply"], fetch);
+    expect(out).toContain("DELETE /time_entries/8.json 結果不明，可能已寫入");
+    expect(out).toContain("pj-axi time list --date 2026-12-21");
+  });
+
+  it("需求 4：閘道 504 也不知道寫入做完沒有", async () => {
+    const plan = file("plan.json", { targets: [{ key: 50, notes: "已修正" }] });
+    const fetch = routes({ "GET /issues/50.json": { body: issue(50, "父") }, "GET /issue_statuses.json": statuses, "PUT /issues/50.json": { status: 504 } });
+    const { out } = await run(["issue", "update", "--plan", plan, "--apply"], fetch);
+    expect(out).toContain("結果不明，可能已寫入：HTTP 504");
+    expect(out).toContain("pj-axi issue get 50 --journals --details");
+  });
+
+  it("需求 4：概述已寫入但讀回斷線，提示先看概述", async () => {
+    let written = false;
+    const fetch = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+      "GET /issues/50.json": () => (written ? dropped() : { body: issue(50, "父") }),
+      "POST /uploads.json": { status: 201, body: { upload: { token: "t" } } },
+      "PUT /issues/50.json": () => {
+        written = true;
+        return {};
+      },
+    });
+    const { out } = await run(["upload", "50", file("a.txt", "a"), "--to", "description", "--apply"], fetch);
+    expect(out).toContain("PUT 成功但讀回失敗，內容多半已寫入");
+    expect(out).toContain("pj-axi issue get 50 --journals --attachments --full");
+  });
+});
+
+describe("檔案不存在", () => {
+  it.each([
+    ["plan", ["issue", "update", "--plan", "no-such/plan.json"], "no-such/plan.json"],
+    ["--notes-file", ["upload", "50", "no-such/a.png", "--notes-file", "no-such/notes.txt"], "no-such/notes.txt"],
+    ["要上傳的檔案", ["upload", "50", "no-such/a.png"], "no-such/a.png"],
+    ["resolve 的 --notes-file", ["issue", "resolve", "7", "--notes-file", "no-such/notes.txt"], "no-such/notes.txt"],
+  ])("需求 5：%s → invalid_input 與路徑，不送請求", async (_name, argv, path) => {
+    const { fetch, calls } = fakeFetch({});
+    const { code, out } = await run(argv, fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("code: invalid_input");
+    expect(out).toContain("找不到");
+    expect(out).toContain(path);
+    expect(calls).toHaveLength(0);
+  });
+});
