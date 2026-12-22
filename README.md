@@ -116,9 +116,17 @@ pj-axi ref activities                 # 工時活動清單（登工時一定要�
 
 `issue create`、`issue update`、`issue resolve`、`upload`、`time create`、`time delete`、`gantt set` 都是同一套流程：
 
-1. 把要做的事寫成 plan JSON 檔。**中文與換行請走檔案（或 `--plan -` 讀 stdin）**，不要塞命令列，以免編碼與跳脫出問題。
+1. 把要做的事寫成 plan JSON 檔（UTF-8）。**中文與換行請走檔案**，不要塞命令列，以免編碼與跳脫出問題。
 2. 不加 `--apply` 先預覽。
 3. 內容正確再加 `--apply`。
+
+**PowerShell 一律用檔案傳 plan**（`--plan <檔案路徑>`）。用管線傳給 `--plan -` 時，Windows PowerShell 會在 pj-axi 收到前把中文換成問號；疑似發生時 pj-axi 回 `invalid_input`，但這個檢查抓不到所有情況（例如整份 plan 只有零星的單一中文字）。
+
+要在 PowerShell 把 pj-axi 的輸出接到變數或管線（`$r = pj-axi …`、`pj-axi … | Select-String …`），先執行下面這行，否則中文是亂碼（只影響目前的視窗）：
+
+```
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+```
 
 例：更新 issue（`plan.json`）
 
@@ -171,7 +179,9 @@ pj-axi ref activities
 | `no_api_key` | `LAWPJ_API_KEY` 沒設，或設完沒重開終端機 |
 | `unauthorized` | API key 錯誤，或該帳號沒有 REST API 權限；到「我的帳戶」重新確認 |
 | 連線逾時／連不上 | 確認在公司內網或 VPN |
-| 中文亂碼 | 把 plan 寫成 UTF-8 檔案後用 `--plan` 傳入，不要直接在命令列帶中文 |
+| 寫入的中文變問號或亂碼 | 把 plan 寫成 UTF-8 檔案後用 `--plan <檔案路徑>` 傳入，不要用管線，也不要直接在命令列帶中文 |
+| `--plan -` 回 `invalid_input`「變成問號或亂碼」 | 傳入途中文字已經壞掉（常見於 Windows PowerShell 管線）；改用 UTF-8 檔案。內容本來就是純英文又有 `??` 時，同樣改用檔案 |
+| PowerShell 把輸出接到變數或管線後中文是亂碼 | 先執行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` |
 | `ok: false` 與 `notApplied` | 伺服器沒接受某些欄位（多半是 workflow 不允許的狀態）；先用 `ref statuses --issue <id>` 查可轉狀態 |
 | 某端點回 401／403／404 | 見 [docs/api-notes.md](docs/api-notes.md)，記錄了一般使用者權限下哪些端點可用 |
 
