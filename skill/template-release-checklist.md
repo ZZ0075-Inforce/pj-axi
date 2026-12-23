@@ -13,12 +13,12 @@
 - 建之前先 `pj-axi issue list --project <需求單號> --status all --anyone` 看有沒有同名 issue，有就改它，不要再建一張。
 - **建的時機與誰建**（使用者決定，2026-12-07）：merge 進 `ot` 時（「需求單開發流程」第 4 步）由**開發 session** 建骨架，只填第 2～5 段
   （「2. DB」「3. 上線時機」「4. 上線後驗證」「5. 異常處理」）；「現況」、hash 表、「1. 程式」三段還沒有資料，各段只寫一行
-  「上線時由 /inforce:release 填」，由 `/inforce:release` 回填。`/inforce:release` 找不到 checklist 時才照範本新建（後備）。
+  「上線時由 /inforce:release 填」（有安裝 inforce plugin 才用，沒有就由發版的人自己填），由 `/inforce:release` 回填。`/inforce:release` 找不到 checklist 時才照範本新建（後備）。
 - 骨架階段同樣要遵守下面的「送出前確認沒有殘留 `【`」：留給 release 的三段不放範本裡的 `【】` 佔位，只放那一行。
 
 ## 範本（Textile）
 
-`【…】` 是要填的地方。**送出前確認沒有殘留 `【`**（建骨架時也一樣：留給 release 的三段改寫成「上線時由 /inforce:release 填」）；
+`【…】` 是要填的地方。**送出前確認沒有殘留 `【`**（建骨架時也一樣：留給 release 的三段改寫成「上線時由 /inforce:release 填」（有安裝 inforce plugin 才用，沒有就由發版的人自己填）；
 不要改用 `<…>` 當佔位，Redmine 會把它當 HTML 吞掉。沒有的段落寫「無」，不刪段落。
 
 ```
