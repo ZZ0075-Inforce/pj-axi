@@ -110,7 +110,7 @@ export const doctor: Command = {
         ok: passed,
         checks: checks.map((c) => ({ ...c, detail: redact(c.detail, key), fix: redact(c.fix, key) })),
       },
-      [passed ? "回報問題時把上面的輸出整段貼上（不含金鑰）" : "照 fix 處理後再跑一次 pj-axi doctor；回報問題時貼上整段輸出"],
+      [passed ? "回報問題時先遮掉登入帳號，再把上面的輸出整段貼上（不含金鑰）" : "照 fix 處理後再跑一次 pj-axi doctor；回報問題時先遮掉登入帳號，再貼上整段輸出"],
     );
     if (!passed) process.exitCode = EXIT_ERROR;
   },
