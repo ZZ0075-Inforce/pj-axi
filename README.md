@@ -28,12 +28,7 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 2. **放到固定位置**：在檔案總管的網址列輸入 `%LOCALAPPDATA%\Programs` 按 Enter，新增資料夾 `pj-axi`，把 `pj-axi.exe` 移進去。
 3. **解除封鎖**：執行檔沒有程式碼簽章。在 `pj-axi.exe` 按右鍵 →「內容」，下方有「解除封鎖」就勾起來按「確定」。
 4. **加進 PATH**：開始功能表搜尋「編輯您的帳戶的環境變數」→ 選 `Path` →「編輯」→「新增」，填 `%LOCALAPPDATA%\Programs\pj-axi`，按確定。
-5. **設定 API key**：到 LawPJ 的「我的帳戶」頁，在右側取得 API key（40 字元），在終端機執行：
-
-   ```
-   setx LAWPJ_API_KEY "<你的 API key>"
-   ```
-
+5. **設定 API key**：到 LawPJ 的「我的帳戶」頁，在右側取得 API key（40 字元）。開始功能表搜尋「編輯您的帳戶的環境變數」→ 上半部的使用者變數按「新增」，名稱填 `LAWPJ_API_KEY`，值貼上金鑰，按確定。不要把金鑰打在命令列（會留在命令歷史）。
 6. **檢查**：**重開終端機**，執行 `pj-axi doctor`。逐項列出 Node 版本（執行檔顯示它內含的版本）、pj-axi 版本、金鑰、網址、連線與身分。每一列都是 `ok` 就裝好了；`fail` 的那一列附處理方式。
 7. **裝 Claude Code skill**（不用 Claude Code 就略過）：從第 1 步的 Release 頁下載 `pj-axi-skill.zip`，在 PowerShell 執行下面這行，再重開 Claude Code，輸入 `/pj-axi`：
 
@@ -45,7 +40,7 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 
 原本從原始碼裝過的人，先執行 `pnpm remove -g @inforce/pj-axi`，並在檔案總管刪掉 skills 目錄裡的 `pj-axi` 連結，否則會用到舊的那一份。
 
-**API key 是個人憑證**：不要分享、貼進對話或 commit。環境變數是明文，同一個帳號下的程式都讀得到。外洩或換人時，到「我的帳戶」頁重設，再重做第 5、6 步。
+**API key 是個人憑證**：不要分享、貼進對話或 commit。環境變數是明文，同一個帳號下的程式都讀得到。pj-axi 的輸出會把目前的金鑰、`api_key` 欄位與網址裡的帳密換成 `***`。外洩或換人時，到「我的帳戶」頁重設，再重做第 5、6 步。
 
 ## 開始使用
 
@@ -126,7 +121,7 @@ pj-axi ref activities                 # 登工時一定要指定活動
 
 ### 選用設定
 
-- `LAWPJ_BASE_URL`：改連其他 LawPJ／Redmine 網址（預設即公司的 LawPJ）。
+- `LAWPJ_BASE_URL`：改連其他 LawPJ／Redmine 網址（預設即公司的 LawPJ）。不可夾帳號密碼。pj-axi 不跟隨轉址，附件也只從這個網址的同一個來源（協定、主機、埠）下載，金鑰不會送到別的地方。
 - `LAWPJ_TIMEOUT_MS`：每個請求最多等多久（毫秒）。不設時是 30 秒，上傳與下載附件 120 秒；設了就全部用這個值。
 
 ## 更新
@@ -147,6 +142,9 @@ pj-axi ref activities                 # 登工時一定要指定活動
 | `no_api_key` | `LAWPJ_API_KEY` 沒設，或設完沒重開終端機 |
 | `unauthorized` | API key 錯誤，或該帳號沒有 REST API 權限；到「我的帳戶」重新確認 |
 | `code: network`（逾時、連線被拒、找不到網域） | 訊息後半是實際原因。確認在公司內網或 VPN，並檢查 `LAWPJ_BASE_URL`；伺服器只是慢就調大 `LAWPJ_TIMEOUT_MS` |
+| `HTTP 3xx 被轉到 …，沒有跟過去` | 多半是公司代理、登入頁，或 `LAWPJ_BASE_URL` 寫成舊網址（例如 `http` 被轉到 `https`）。確認網址；寫入指令另照 `help[]` 先查有沒有寫進去 |
+| `附件網址指向 …不是同一個來源` | 伺服器給的下載網址和 `LAWPJ_BASE_URL` 的協定、主機或埠不同，pj-axi 不帶金鑰過去。確認 `LAWPJ_BASE_URL`，仍不行就開 issue 回報 |
+| `LAWPJ_BASE_URL 不可夾帶帳號或密碼` | 把網址改成只有主機與路徑，或清掉這個環境變數 |
 | 回應是 HTML 頁面 | 可能被公司代理或登入頁攔下；檢查網路與 `LAWPJ_BASE_URL` |
 | `結果不明，可能已寫入` | 寫入送出後才斷線或逾時。**不要直接重跑**（issue 刪不掉，工時會重複登）：先照 `help[]` 的指令查，確認沒寫進去才重送那幾筆 |
 | `PUT 成功但讀回失敗` | 已經寫進去、只是沒核對到；先看該 issue，不要直接重送 |

@@ -2,7 +2,7 @@
 
 import { currentUser, DEFAULT_BASE_URL, LawpjError } from "../../core/index.ts";
 import type { Command } from "../command.ts";
-import { makeCtx } from "../context.ts";
+import { hasCredentials, makeCtx } from "../context.ts";
 import { EXIT_ERROR, print } from "../output.ts";
 import { build, commit, requiredNode, version } from "../version.ts";
 
@@ -33,7 +33,7 @@ function versionCheck(): Check {
 
 function keyCheck(key: string): Check {
   if (!key) {
-    return fail("api_key", "未設定 LAWPJ_API_KEY", 'Windows 執行 setx LAWPJ_API_KEY "<金鑰>" 後重開終端機；金鑰在 LawPJ「我的帳戶」頁右側');
+    return fail("api_key", "未設定 LAWPJ_API_KEY", "Windows：開始功能表搜尋「編輯您的帳戶的環境變數」，新增使用者變數 LAWPJ_API_KEY，再重開終端機；金鑰在 LawPJ「我的帳戶」頁右側");
   }
   return key.length === KEY_LENGTH
     ? ok("api_key", `已設定，長度 ${KEY_LENGTH}`)
@@ -41,13 +41,16 @@ function keyCheck(key: string): Check {
 }
 
 function urlCheck(raw: string | undefined): Check {
+  if (hasCredentials(raw ?? "")) {
+    return fail("url", "LAWPJ_BASE_URL 夾帶帳號或密碼", "改成只有主機與路徑的網址，或清掉這個環境變數改用預設網址");
+  }
   let url: URL;
   try {
     url = new URL(raw ?? DEFAULT_BASE_URL);
   } catch {
     return fail("url", "LAWPJ_BASE_URL 不是有效的網址", "清掉環境變數 LAWPJ_BASE_URL 就會改回預設網址");
   }
-  // 網址裡可能夾帳號密碼或 query，只印主機與路徑
+  // 網址裡可能帶 query，只印主機與路徑
   const shown = `${url.protocol}//${url.host}${url.pathname}`.replace(/\/+$/, "");
   if (url.protocol !== "https:") return ok("url", `${shown}（注意：不是 https，金鑰會以明文送到這裡）`);
   return ok("url", shown === DEFAULT_BASE_URL ? `${shown}（預設）` : `${shown}（注意：不是預設網址，金鑰會送到這裡）`);
@@ -55,6 +58,9 @@ function urlCheck(raw: string | undefined): Check {
 
 /** 一次 `/users/current.json` 同時回答「連不連得上」與「金鑰有沒有效」。 */
 async function serverChecks(env: NodeJS.ProcessEnv, key: string): Promise<Check[]> {
+  if (hasCredentials(env.LAWPJ_BASE_URL ?? "")) {
+    return [fail("connect", "沒有連線", "先讓 url 通過"), fail("auth", "沒驗到金鑰", "先讓 url 通過")];
+  }
   const checks: Check[] = [];
   // 沒有金鑰也要知道連不連得上，給個佔位字讓請求送得出去
   let probe: NodeJS.ProcessEnv = { ...env, LAWPJ_API_KEY: key || "none" };
@@ -88,12 +94,11 @@ async function serverChecks(env: NodeJS.ProcessEnv, key: string): Promise<Check[
   return checks;
 }
 
-/** 使用者把金鑰貼錯變數、或伺服器把它回吐在錯誤訊息裡，都不能原樣印出。 */
-function redact(text: string, key: string): string {
-  const out = text.replace(/[0-9a-f]{40}/gi, "***");
-  // 太短的不是金鑰，整串替換只會把訊息弄花
-  return key.length >= 8 ? out.replaceAll(key, "***") : out;
-}
+/**
+ * 目前設定的金鑰由共用輸出層遮掉；這裡另外遮長得像金鑰的字串（貼錯變數、`LAWPJ_API_KEY` 反而是空的）。
+ * 不放進共用層：40 個十六進位字元也是 git commit 的長相。
+ */
+const redact = (text: string) => text.replace(/[0-9a-f]{40}/gi, "***");
 
 export const doctor: Command = {
   name: "doctor",
@@ -108,7 +113,7 @@ export const doctor: Command = {
     print(
       {
         ok: passed,
-        checks: checks.map((c) => ({ ...c, detail: redact(c.detail, key), fix: redact(c.fix, key) })),
+        checks: checks.map((c) => ({ ...c, detail: redact(c.detail), fix: redact(c.fix) })),
       },
       [passed ? "回報問題時先遮掉登入帳號，再把上面的輸出整段貼上（不含金鑰）" : "照 fix 處理後再跑一次 pj-axi doctor；回報問題時先遮掉登入帳號，再貼上整段輸出"],
     );

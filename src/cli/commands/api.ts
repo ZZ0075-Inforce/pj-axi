@@ -1,5 +1,5 @@
 // api get：唯讀逃生口，打 pj-axi 還沒包成指令的端點（探索用）。
-// 只收相對路徑：client 遇到完整網址會照打，等於把 API key header 送到任意主機。
+// 只收相對路徑：這個指令打的永遠是 LAWPJ_BASE_URL 上的端點。
 // 開頭的 / 可省略——Git Bash 會把 / 開頭的參數改寫成 C:/Program Files/Git/...（MSYS 路徑轉換）。
 
 import type { Query } from "../../core/index.ts";

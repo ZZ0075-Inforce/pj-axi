@@ -109,7 +109,7 @@ describe("doctor", () => {
   it.each([
     ["http://lawpj.example", "http://lawpj.example（注意：不是 https，金鑰會以明文送到這裡）"],
     ["https://lawpj.example/", "https://lawpj.example（注意：不是預設網址，金鑰會送到這裡）"],
-    ["https://someone:secret@lawpj.example", "https://lawpj.example（注意：不是預設網址，金鑰會送到這裡）"],
+    ["https://someone:secret@lawpj.example", "LAWPJ_BASE_URL 夾帶帳號或密碼"],
   ])("網址 %s 會提醒金鑰送到哪裡", async (url, shown) => {
     const { out } = await doctor({ key: KEY, url }, fakeFetch({ "GET /users/current.json": me }).fetch);
     expect(item(out, "url")).toContain(shown);

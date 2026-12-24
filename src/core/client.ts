@@ -14,6 +14,8 @@ export type FetchResponse = {
   status: number;
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** 沒被跟隨的 3xx 的 `Location`。自己跟隨轉址的 fetch 不用給。 */
+  location?: string;
 };
 
 export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse>;
@@ -53,7 +55,8 @@ export class LawpjError extends Error {
 
 export const API_KEY_HINT =
   '設定環境變數 LAWPJ_API_KEY（個人 Redmine API Key，40 字元；在 LawPJ「我的帳戶」頁右側取得）。' +
-  'Windows 永久：setx LAWPJ_API_KEY "金鑰"，設完要重開終端機／app。';
+  'Windows：開始功能表搜尋「編輯您的帳戶的環境變數」，新增使用者變數，設完要重開終端機／app。' +
+  '不要把金鑰打在命令列或貼進對話。';
 
 export const NETWORK_HINT = "確認在公司內網或 VPN，並檢查 LAWPJ_BASE_URL。";
 
@@ -178,6 +181,27 @@ export function extractErrorMessage(status: number, body: string): string {
   return trimmed ? `HTTP ${status} ${trimmed.slice(0, 200)}` : `HTTP ${status}`;
 }
 
+// 型別上 core 沒有 DOM／node，但兩邊的執行環境都有 URL
+const { URL } = globalThis as unknown as { URL: new (url: string, base?: string) => { origin: string } };
+
+/** 解析不了（含沒給 base 的相對值）就回 undefined。 */
+function originOf(url: string, base?: string): string | undefined {
+  try {
+    return new URL(url, base).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 只講目標的來源：完整的 Location 可能帶登入權杖。 */
+function redirectError(method: string, path: string, status: number, to: string | undefined, writes: boolean): LawpjError {
+  // 轉址的一方可能已經收下內容才叫人改去別處
+  const head = `${method} ${path} ${writes ? `${UNKNOWN_OUTCOME}：` : "失敗："}`;
+  const msg = `${head}HTTP ${status} ${to ? `被轉到 ${to}` : "轉址（沒有目標位址）"}，沒有跟過去`;
+  const hint = `${writes ? UNKNOWN_HINT : ""}確認 LAWPJ_BASE_URL；也可能是公司代理或登入頁。金鑰沒有送到轉址的目標。`;
+  return new LawpjError("http_error", msg, { status, hint });
+}
+
 function errorFor(method: string, path: string, status: number, body: string, writes: boolean): LawpjError {
   // 閘道回 502／504 時請求已轉給 LawPJ，寫入有沒有做完無從得知
   const unknown = writes && (status === 502 || status === 504);
@@ -215,13 +239,27 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
   const baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   const doFetch = opts.fetch;
 
-  const urlOf = (pathOrUrl: string) => (/^https?:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}${pathOrUrl}`);
+  // 伺服器回的內容要在截斷之前遮掉金鑰，否則切在中間會留下半截；太短的不是金鑰，整串替換只會弄花訊息
+  const scrub = (text: string) => (apiKey.length >= 8 ? text.replaceAll(apiKey, "***") : text);
+
+  // 金鑰只跟著請求到 baseUrl 的來源。不以 / 開頭的值不能接在 baseUrl 後面：`.x`、`@x` 會換掉主機
+  function urlOf(pathOrUrl: string): string {
+    if (pathOrUrl.startsWith("/")) return `${baseUrl}${pathOrUrl}`;
+    const target = originOf(pathOrUrl);
+    const own = originOf(baseUrl);
+    if (target !== undefined && target === own) return pathOrUrl;
+    throw new LawpjError(
+      "http_error",
+      `附件網址指向 ${target ?? "無法辨認的位址"}，和 LAWPJ_BASE_URL（${own}）不是同一個來源，沒有帶金鑰去下載`,
+    );
+  }
 
   // writes＝false：非 GET 但不會改到任何看得到的資料（/uploads.json 只是暫存位元組）
   async function call(method: string, path: string, init: FetchInit, writes = method !== "GET"): Promise<FetchResponse> {
+    const url = urlOf(path);
     let res: FetchResponse;
     try {
-      res = await doFetch(urlOf(path), {
+      res = await doFetch(url, {
         ...init,
         method,
         headers: { "X-Redmine-API-Key": apiKey, ...(init.headers ?? {}) },
@@ -233,7 +271,11 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
         hint: unknown ? `${UNKNOWN_HINT}${NETWORK_HINT}` : NETWORK_HINT,
       });
     }
-    if (!res.ok) throw errorFor(method, path, res.status, await res.text().catch(() => ""), writes);
+    if (res.status >= 300 && res.status < 400) {
+      const to = res.location ? originOf(res.location, url) : undefined;
+      throw redirectError(method, path, res.status, to, writes);
+    }
+    if (!res.ok) throw errorFor(method, path, res.status, scrub(await res.text().catch(() => "")), writes);
     return res;
   }
 
@@ -243,7 +285,7 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new LawpjError("http_error", `${method} ${path} 回應不是 JSON：${text.slice(0, 120)}`, {
+      throw new LawpjError("http_error", `${method} ${path} 回應不是 JSON：${scrub(text).slice(0, 120)}`, {
         status: res.status,
         hint: text.startsWith("<") ? HTML_HINT : undefined,
       });
