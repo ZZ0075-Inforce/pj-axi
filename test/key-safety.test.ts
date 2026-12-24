@@ -1,7 +1,7 @@
-// 金鑰不送到別的主機、不印進輸出。需求出處：PJA-37（深查 pj-axi 的修補核准項「金鑰不送到別的主機、不印進輸出」）。
+// 金鑰不送到別的主機、不印進輸出。需求出處：金鑰不送到別的主機、不印進輸出；遮掉的文字不可寫回 LawPJ。
 // 伺服器一律是 127.0.0.1 上的假伺服器，金鑰一律是假值。
 
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +10,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { createClient } from "../src/core/index.ts";
 import { fakeFetch } from "./fake-fetch.ts";
+
+// doctor 每次都啟動 git 查 commit，機器忙時會超過測試逾時；這裡不驗 commit（bin 入口的測試另起行程驗）
+vi.mock("../src/cli/version.ts", async (original) => ({
+  ...(await original<typeof import("../src/cli/version.ts")>()),
+  commit: () => undefined,
+}));
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -151,6 +157,28 @@ describe("輸出遮蔽", () => {
     const { out } = await cli(["issue", "get", "1"], lawpj.url);
     expect(out).toContain("code: unauthorized");
     expect(out).not.toContain(KEY.slice(0, 12));
+  });
+});
+
+describe("網址帳密", () => {
+  it.each([
+    ["http 密碼含 @", "https://someone:s3c@retpw@example.invalid/f", "https://***@example.invalid/f"],
+    ["其他協定的密碼含 @", "ftp://someone@corp:s3c@retpw@example.invalid/f", "ftp://***@example.invalid/f"],
+  ])("%s：整段遮掉", async (_name, url, shown) => {
+    const lawpj = await serve(() => json({ feed: url }));
+    const { out } = await cli(["api", "get", "feed.json"], lawpj.url);
+    expect(out).toContain(shown);
+    expect(out).not.toContain("retpw");
+  });
+
+  it("plan 裡帶遮蔽後的網址：拒收，不發任何請求", async () => {
+    const lawpj = await serve(() => json({}));
+    const plan = join(mkdtempSync(join(tmpdir(), "pj-axi-key-")), "plan.json");
+    writeFileSync(plan, JSON.stringify({ targets: [{ key: 1, description: "看 https://***@example.invalid/f" }] }));
+    const { code, out } = await cli(["issue", "update", "--plan", plan, "--apply"], lawpj.url);
+    expect(code).toBe(1);
+    expect(out).toContain("code: invalid_input");
+    expect(lawpj.seen).toEqual([]);
   });
 });
 

@@ -8,6 +8,12 @@ import { main } from "../src/cli/main.ts";
 import type { FetchLike } from "../src/core/index.ts";
 import { fakeFetch, type Route } from "./fake-fetch.ts";
 
+// doctor 每次都啟動 git 查 commit，機器忙時會超過測試逾時；這裡不驗 commit（bin 入口的測試另起行程驗）
+vi.mock("../src/cli/version.ts", async (original) => ({
+  ...(await original<typeof import("../src/cli/version.ts")>()),
+  commit: () => undefined,
+}));
+
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
 const me: Route = { body: { user: { id: 651, login: "tester", firstname: "測試", lastname: "帳號" } } };

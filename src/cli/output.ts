@@ -17,8 +17,8 @@ export function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
 // 第一條遮 http(s) 網址 @ 前的任何東西；其他協定要有冒號（密碼）才遮，`ssh://git@host` 這種不動。
 // 字元不含括號、逗號與分號，免得把緊接在網址後面的文字也吃掉
 const USERINFO = [
-  /(https?:\/\/)[A-Za-z0-9._~%!$&*+=:-]+@/gi,
-  /([a-z][a-z0-9+.-]*:\/\/)[A-Za-z0-9._~%!$&*+=-]*:[A-Za-z0-9._~%!$&*+=:-]*@/gi,
+  /(https?:\/\/)[A-Za-z0-9._~%!$&*+=:@-]+@/gi,
+  /([a-z][a-z0-9+.-]*:\/\/)[A-Za-z0-9._~%!$&*+=@-]*:[A-Za-z0-9._~%!$&*+=:@-]*@/gi,
 ];
 
 function maskText(text: string): string {

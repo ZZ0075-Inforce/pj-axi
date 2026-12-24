@@ -136,6 +136,7 @@ export function readJson(pathOrDash: string): unknown {
     throw new LawpjError("invalid_input", `plan 不是合法 JSON（${pathOrDash}）：${(e as Error).message}`);
   }
   if (pathOrDash === "-") rejectLostCharacters(plan);
+  rejectMaskedUrls(plan);
   return plan;
 }
 
@@ -150,6 +151,15 @@ function rejectLostCharacters(plan: unknown): void {
   if (texts.some((t) => t.includes("\uFFFD") || (allAscii && t.includes("??")))) {
     throw new LawpjError("invalid_input", "從 stdin 讀到的 plan 疑似有文字在傳入途中變成問號或亂碼", {
       hint: "把 plan 存成 UTF-8 檔案，改用 --plan <檔案路徑>（PowerShell 一律用檔案）",
+    });
+  }
+}
+
+/** 輸出把網址帳密遮成 `***`；把讀到的概述整段寫回去會蓋掉原文，而預覽兩邊都遮著、看不出來。 */
+function rejectMaskedUrls(plan: unknown): void {
+  if (stringValues(plan).some((t) => t.includes("://***@"))) {
+    throw new LawpjError("invalid_input", "plan 裡有遮蔽過的網址（://***@），寫進 LawPJ 會蓋掉原本的帳密", {
+      hint: "這是 pj-axi 輸出時遮掉的，不是原文；要保留原網址就到網頁上編輯，或把它從 plan 拿掉。",
     });
   }
 }

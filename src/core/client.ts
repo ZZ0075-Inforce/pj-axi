@@ -125,7 +125,7 @@ export type Client = {
   get<T>(path: string, query?: Query, opts?: { setFilter?: boolean }): Promise<T>;
   /** GET 純文字（atom feed 等）。 */
   getText(path: string, query?: Query): Promise<string>;
-  /** 下載二進位；可給絕對網址（附件的 content_url）或路徑。 */
+  /** 下載二進位；給 `/` 開頭的路徑，或和 baseUrl 同來源的絕對網址（附件的 content_url），其他一律拒絕。 */
   getBytes(pathOrUrl: string): Promise<Uint8Array>;
   /** POST／PUT／DELETE JSON。成功但沒有 body 時回 undefined。 */
   send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T | undefined>;
