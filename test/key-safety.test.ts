@@ -82,10 +82,12 @@ describe("轉址", () => {
 
   it("寫入收到 307：內容不重送到別處，回報結果不明", async () => {
     const other = await serve(() => ({ status: 204 }));
-    const lawpj = await serve((method) =>
+    const lawpj = await serve((method, path) =>
       method === "DELETE"
         ? { status: 307, headers: { Location: `${other.url}/time_entries/9.json` } }
-        : json({ time_entry: { id: 9, hours: 1, spent_on: "2026-12-24", user: { id: 1 }, issue: { id: 2 }, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" } } }),
+        : path === "/users/current.json"
+          ? json({ user: { id: 1, login: "u" } })
+          : json({ time_entry: { id: 9, hours: 1, spent_on: "2026-12-24", user: { id: 1 }, issue: { id: 2 }, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" } } }),
     );
     const { code, out } = await cli(["time", "delete", "9", "--apply"], lawpj.url);
     expect(other.seen).toEqual([]);
