@@ -11,6 +11,7 @@ import {
   type IssueInclude,
   isUnknownOutcome,
   listIssues,
+  listIssuesByKeyword,
   needsCheck,
   parseIssueId,
   previewResolve,
@@ -140,9 +141,11 @@ export const issueList: Command = {
   name: "issue list",
   summary: "列 issue（預設：指派給我、未結案）",
   usage:
-    "pj-axi issue list [--project <需求單號|id>] [--query <query_id>] [--status open|closed|all] [--anyone] [--updated-since <日期>] [--updated-by-me] [--limit N] [--fields a,b]",
+    "pj-axi issue list [--project <需求單號|id>] [--main-project <id>] [--keyword <字>] [--query <query_id>] [--status open|closed|all] [--anyone] [--updated-since <日期>] [--updated-by-me] [--limit N] [--fields a,b]",
   options: {
     project: { type: "string" },
+    "main-project": { type: "string" },
+    keyword: { type: "string" },
     query: { type: "string" },
     status: { type: "string" },
     anyone: { type: "boolean" },
@@ -154,11 +157,14 @@ export const issueList: Command = {
   },
   notes: [
     `--fields 可加：${LIST_EXTRA_FIELDS.join(", ")}`,
+    "--main-project 查這個專案與底下所有子專案；母專案本身不能讀（--project 回 403）時用它。",
+    "--keyword 查標題或概述含這段文字的，不分大小寫；空格也算在內，要查多個關鍵字就分次查。",
+    "預設只列指派給我、未結案的；要查所有人的舊單，加 --anyone --status all。",
     "--query 吃存檔查詢：條件完全照存檔走，LawPJ 會忽略其他篩選，所以不能和 --project／--status 等並用。",
   ],
   async run(ctx, v) {
     if (str(v.query)) {
-      const clash = ["project", "status", "anyone", "updated-since", "updated-by-me", "parent"].filter((k) => v[k] !== undefined);
+      const clash = ["project", "main-project", "keyword", "status", "anyone", "updated-since", "updated-by-me", "parent"].filter((k) => v[k] !== undefined);
       if (clash.length) {
         throw new UsageError(`--query 不能和 ${clash.map((k) => `--${k}`).join("、")} 並用：帶了存檔查詢，LawPJ 會忽略其他篩選`);
       }
@@ -171,31 +177,47 @@ export const issueList: Command = {
     if (projectArg) projectId = /^\d+$/.test(projectArg) ? Number(projectArg) : (await resolveProject(c.client, projectArg)).id;
     const limit = intArg(v.limit, "limit") ?? 50;
     const extra = fieldsArg(v.fields);
-    const { issues, totalCount } = await listIssues(c.client, {
-      assignedTo: bool(v.anyone) || str(v.query) ? undefined : "me",
+    const keyword = str(v.keyword);
+    const filter = {
+      assignedTo: bool(v.anyone) || str(v.query) ? undefined : ("me" as const),
       projectId,
+      mainProjectId: intArg(v["main-project"], "main-project"),
       queryId: intArg(v.query, "query"),
       status: status as "open" | "closed" | "all" | undefined,
       parentId: intArg(v.parent, "parent"),
       updatedSince: dateArg(v["updated-since"], "updated-since"),
-      updatedBy: bool(v["updated-by-me"]) ? "me" : undefined,
-      sort: "updated_on:desc",
+      updatedBy: bool(v["updated-by-me"]) ? ("me" as const) : undefined,
       limit,
-    });
+    };
+    const { issues, totalCount } =
+      keyword === undefined
+        ? await listIssues(c.client, { ...filter, sort: "updated_on:desc" })
+        : await listIssuesByKeyword(c.client, keyword, filter);
     const out: Record<string, unknown> = { totalCount, shown: issues.length, issues: issues.map((i) => issueRow(i, extra)) };
     if (issues.length === 0) out.message = "沒有符合條件的 issue";
     const help = issues.length
-      ? [`pj-axi issue get ${issues[0]!.id} --journals --attachments`, ...(totalCount > issues.length ? [`加 --limit ${Math.min(totalCount, 200)} 看更多`] : [])]
-      : ["pj-axi issue list --status all", "pj-axi issue search <關鍵字>"];
+      ? [`pj-axi issue get ${issues[0]!.id} --journals --attachments`, ...(totalCount > issues.length ? [`加 --limit ${limit < 200 ? Math.min(totalCount, 200) : totalCount} 看更多`] : [])]
+      : keyword !== undefined
+        ? ["換短一點或別的說法的關鍵字再查一次"]
+        : ["pj-axi issue list --status all", "pj-axi issue list --keyword <關鍵字> --anyone --status all"];
+    // 查舊單時漏加這兩個旗標，會把「只在我的未結案裡找」的結果當成全部
+    if (keyword !== undefined || v["main-project"] !== undefined) {
+      const narrowed = [
+        ...(bool(v.anyone) ? [] : ["只列指派給我的（全部的人加 --anyone）"]),
+        ...(status === undefined || status === "open" ? ["只列未結案（含已結案加 --status all）"] : []),
+      ];
+      if (narrowed.length) help.unshift(`這次${narrowed.join("、")}`);
+    }
     print(out, help);
   },
 };
 
 export const issueSearch: Command = {
   name: "issue search",
-  summary: "以關鍵字搜尋 issue（全站搜尋，只留 issue）",
+  summary: "以關鍵字搜尋 issue（LawPJ 內建的全站搜尋，會漏單）",
   usage: "pj-axi issue search <關鍵字> [--limit N]",
   options: { limit: { type: "string" } },
+  notes: ["LawPJ 的內建搜尋會漏掉很多符合的單。要查齊標題與概述，用 pj-axi issue list --keyword <關鍵字> --anyone --status all。"],
   async run(ctx, v, pos) {
     const q = needPositional(pos, 0, "關鍵字", this.usage);
     const { hits, totalCount } = await searchIssues(ctx().client, q, intArg(v.limit, "limit") ?? 25);
@@ -203,8 +225,11 @@ export const issueSearch: Command = {
       totalCount,
       issues: hits.map((h) => ({ id: h.id, title: h.title, type: h.type, on: h.datetime ?? "" })),
     };
-    if (hits.length === 0) out.message = `找不到含「${q}」的 issue`;
-    print(out, hits.length ? [`pj-axi issue get ${hits[0]!.id}`] : []);
+    if (hits.length === 0) out.message = `內建搜尋找不到含「${q}」的 issue`;
+    print(out, [
+      ...(hits.length ? [`pj-axi issue get ${hits[0]!.id}`] : []),
+      "這是 LawPJ 內建搜尋，會漏；要查齊用 pj-axi issue list --keyword <關鍵字> --anyone --status all",
+    ]);
   },
 };
 

@@ -6,6 +6,11 @@
 
 尚未打 tag 的改動。同事跟發版標籤更新，這裡的改動要等下一版才會拿到。
 
+### 新增
+
+- `issue list --keyword <字>`：列標題或概述含這段文字的 issue。LawPJ 內建搜尋（`issue search`）會漏單，查舊單改用這個。
+- `issue list --main-project <id>`：列某專案與底下所有子專案的 issue，母專案本身不能讀時也能用。
+
 ### 修正
 
 - `--plan <檔案>` 與 `--notes-file` 讀到不是 UTF-8 的檔案（Big5、UTF-16）時回 `invalid_input`、不送出；以前會把亂碼寫進 LawPJ 並回報成功。

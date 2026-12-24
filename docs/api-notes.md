@@ -53,6 +53,9 @@
 | `/time_entries.json` 的日期（2026-09-24） | 帶 `set_filter=1` 時**只給 `from` 或只給 `to` 會被靜默忽略**（回全部工時），兩個都給才生效；`spent_on=>=日期`／`<=日期`／`><起\|迄` 都正常，`listTimeEntries` 一律轉成 `spent_on` |
 | `/time_entries.json` 的 `issue_id` | **只吃一個 id**：逗號、`\|`、`f[]`/`v[]` 陣列寫法都只取第一個或整個被忽略；`issue_id=~N`、`=N\|M` 回 404。`sort=spent_on:desc,created_on:desc` 有效（`id:desc` 無效） |
 | `/issues.json?updated_on=>=日期`、`created_on=>=日期` | 日期依**使用者時區**判定（台灣 00:xx 的寫入在 `>=當天` 裡）。`updated_by=me` 只代表「我曾經更新過」：9/23 的 80 張候選只有 2 張當天有我的 journal——見 `worklog.ts` 的 `touchedIssues` |
+| `/issues.json?main_project=N`（2026-12-24） | 這個專案與底下所有子專案的 issue。母專案沒有讀取權限時 `project_id=N` 回 403，這個照樣可用；和 `project_id`、`status_id`、`assigned_to_id`、`updated_on`、`sort` 並用都生效 |
+| `/issues.json?subject=~字`、`description=~字`（2026-12-24） | 包含比對，不分大小寫。拿一個專案的全部 issue 在本機比對過，張數一致，標點與空格照字面算。例外：`%`、`_` 是萬用字元、`\` 是跳脫字元，前面都要加 `\`；`\|` 之後的字被靜默丟掉；空字串等於沒篩選。兩個並用是「而且」，要「或」得各查一次合併（`listIssuesByKeyword`）。`/search.json` 對同一個關鍵字只找到一小部分 |
+| `/issues.json` 帶不認得的篩選名 | 靜默忽略，回全部；`text`、`any_searchable` 都不認得。新增篩選要先確認張數真的變少 |
 | `/enumerations/issue_priorities.json` | 可讀，有 `is_default`。6 種：8hr／16hr 應處理、高-五日內、正常-七日內（預設）、低-空檔處理、**里程碑**（id 31）。已包成 `ref priorities`，`issue create`／`update` 可帶 `priority_id` |
 | `/roles.json` | 可讀 |
 | `/projects/:id/issue_categories.json`、`/custom_fields.json`、`/users.json`、`/groups.json`、`/easy_attendances.json` | 403 |

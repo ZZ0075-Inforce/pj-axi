@@ -59,7 +59,9 @@ pj-axi <指令> --help      # 單一指令的用法與 plan 格式
 ```
 pj-axi issue list                     # 指派給我、未結案的 issue
 pj-axi issue get 214808               # 看單張 issue（摘要＋描述）
-pj-axi issue search 關鍵字            # 全站搜尋，只留 issue
+pj-axi issue list --keyword 關鍵字 --anyone --status all  # 標題或概述含關鍵字的所有 issue
+pj-axi issue list --main-project 90001 --anyone          # 某專案與底下所有子專案的 issue
+pj-axi issue search 關鍵字            # LawPJ 內建的全站搜尋（會漏）
 pj-axi project resolve ITG026-040     # 需求單號 → project_id 與專案名
 pj-axi project docs ITG026-040        # 需求單正本（受理檔／SRS／SA）
 pj-axi project milestones ITG026-040  # 需求單的里程碑

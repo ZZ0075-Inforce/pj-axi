@@ -71,7 +71,7 @@ pj-axi attachment get 125703 --out <scratchpad>  # 下載（保留原檔名）
 ## 情境速查
 
 - **只給 6 位數 issue id、不知道專案**：直接 A2。
-- **只記得關鍵字**：`pj-axi issue search <關鍵字>`。
+- **只記得關鍵字、要找相似舊單**：`pj-axi issue list --keyword <關鍵字> --anyone --status all`，查標題與概述；知道在哪個專案就加 `--project <需求單號>`，要含底下所有子專案改用 `--main-project <id>`。`issue search` 是 LawPJ 內建搜尋，會漏，不要拿它的結果說「沒有」。諮詢類的單常含客戶個資：引用時只寫單號與問題摘要，姓名、保單號等不寫進回覆、commit 或文件。
 - **想知道這張 issue 上登了多少工時**：`pj-axi time list --issue <id> --anyone`。
 - **看需求單的里程碑與底下工項**：`pj-axi project milestones <需求單號>`，再 `pj-axi issue list --parent <里程碑 id> --anyone --status all`。
 - **看完要建子任務或改這張**：接著 Read `mode-create.md` 或 `mode-update.md`，照確認閘走。
