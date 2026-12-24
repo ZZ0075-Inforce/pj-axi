@@ -64,14 +64,26 @@ export const NETWORK_HINT = "確認在公司內網或 VPN，並檢查 LAWPJ_BASE
 export const UNKNOWN_OUTCOME = "結果不明，可能已寫入";
 /** 寫入已成功、只是讀回核對沒做成。 */
 export const UNVERIFIED_WRITE = "PUT 成功但讀回失敗";
+/** 結果不明時的查法：用戶端放棄等待後，伺服器可能才寫完，只查一次會誤判成沒寫入。 */
+export const UNKNOWN_WAIT = "伺服器可能還在處理，隔幾分鐘再查一次，兩次都沒有才重送";
+/** 批次寫入遇到結果不明就停下，之後那些筆的 `error`。 */
+export const HELD_BACK = "前面有一筆結果不明，未送出";
 
 export const isUnknownOutcome = (message: string | undefined): boolean => !!message?.includes(UNKNOWN_OUTCOME);
 /** 寫入結果不明，或寫了沒核對到：重送之前要先查現況。 */
 export const needsCheck = (message: string | undefined): boolean =>
   isUnknownOutcome(message) || !!message?.includes(UNVERIFIED_WRITE);
 
-const UNKNOWN_HINT = "先查現況確認有沒有寫進去，不要直接重送。";
+const UNKNOWN_HINT = `先查現況確認有沒有寫進去，不要直接重送；${UNKNOWN_WAIT}。`;
 const HTML_HINT = "回應是 HTML，可能是公司代理或登入頁。";
+
+/** 伺服器回了成功、內容卻不是預期的樣子：寫入可能已經做完。 */
+export function unknownWriteError(method: string, path: string, reason: string, opts: { status?: number; html?: boolean } = {}): LawpjError {
+  return new LawpjError("http_error", `${method} ${path} ${UNKNOWN_OUTCOME}：${reason}`, {
+    status: opts.status,
+    hint: `${UNKNOWN_HINT}${opts.html ? HTML_HINT : ""}`,
+  });
+}
 
 // 這些代表連線根本沒建起來，請求沒送出去；其他（含認不得的）一律當成可能已送達
 const NOT_SENT = new Set([
@@ -203,8 +215,8 @@ function redirectError(method: string, path: string, status: number, to: string 
 }
 
 function errorFor(method: string, path: string, status: number, body: string, writes: boolean): LawpjError {
-  // 閘道回 502／504 時請求已轉給 LawPJ，寫入有沒有做完無從得知
-  const unknown = writes && (status === 502 || status === 504);
+  // 500 可能是存檔之後、產生回應時才出錯；502／504 是閘道已把請求轉給 LawPJ。寫入有沒有做完都無從得知
+  const unknown = writes && (status === 500 || status === 502 || status === 504);
   const msg = `${method} ${path} ${unknown ? `${UNKNOWN_OUTCOME}：` : "失敗："}${extractErrorMessage(status, body)}`;
   const html = body.trim().startsWith("<");
   const withHtml = (hint: string) => (html ? `${hint}${HTML_HINT}` : hint);
@@ -279,13 +291,15 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
     return res;
   }
 
-  async function parseJson<T>(method: string, path: string, res: FetchResponse): Promise<T | undefined> {
+  async function parseJson<T>(method: string, path: string, res: FetchResponse, writes = false): Promise<T | undefined> {
     const text = (await res.text()).trim();
     if (!text) return undefined;
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new LawpjError("http_error", `${method} ${path} 回應不是 JSON：${scrub(text).slice(0, 120)}`, {
+      const reason = `回應不是 JSON：${scrub(text).slice(0, 120)}`;
+      if (writes) throw unknownWriteError(method, path, reason, { status: res.status, html: text.startsWith("<") });
+      throw new LawpjError("http_error", `${method} ${path} ${reason}`, {
         status: res.status,
         hint: text.startsWith("<") ? HTML_HINT : undefined,
       });
@@ -317,7 +331,7 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
         init.body = JSON.stringify(body);
       }
       const res = await call(method, path, init);
-      return parseJson<T>(method, path, res);
+      return parseJson<T>(method, path, res, true);
     },
     async postBytes<T>(path: string, bytes: Uint8Array, query?: Query): Promise<T> {
       const full = `${path}${buildQuery(query)}`;

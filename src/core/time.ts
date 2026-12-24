@@ -1,6 +1,6 @@
 // 工時（time entry）：列、建、刪，與「我在某些需求單的工時」盤點。
 
-import { type Client, fetchAllPages, LawpjError } from "./client.ts";
+import { type Client, fetchAllPages, LawpjError, unknownWriteError } from "./client.ts";
 import { isDate, roundHours } from "./dates.ts";
 import { issueSubjects, type Named } from "./issues.ts";
 import { type ProjectRef, findProjects } from "./projects.ts";
@@ -122,7 +122,7 @@ export async function createTimeEntry(client: Client, e: NewTimeEntry): Promise<
       spent_on: e.spentOn,
     },
   });
-  if (!data?.time_entry) throw new LawpjError("http_error", "建立工時後沒有拿到回應內容");
+  if (!data?.time_entry?.id) throw unknownWriteError("POST", "/time_entries.json", "建立工時後沒有拿到回應內容");
   return normalizeTimeEntry(data.time_entry);
 }
 

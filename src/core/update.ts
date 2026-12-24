@@ -8,7 +8,7 @@
 // 概述有兩種寫法：description＝整段取代；description_append＝以統一小標題（description.ts）
 // 附加到最下方、不動原文——apply 時才讀最新概述接上，讀回核對原文開頭。
 
-import { type Client, LawpjError, UNVERIFIED_WRITE } from "./client.ts";
+import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, UNVERIFIED_WRITE } from "./client.ts";
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
@@ -269,17 +269,34 @@ export type UpdateResult = {
   error?: string;
 };
 
+/** 逐筆寫入的進度回呼；沒送出的筆不會呼叫。`onResult` 在讀回比對之後。 */
+export type UpdateProgress = {
+  onSend?(key: number): void;
+  onResult?(result: UpdateResult): void;
+};
+
 /**
- * 逐筆 PUT 後讀回比對，單筆失敗續跑。被 workflow 拒（422 或靜默忽略）時原樣回報，
- * **不要**自己換一個狀態重試；重送時也別再帶 notes（第一次已寫入）。
+ * 逐筆 PUT 後讀回比對，單筆失敗續跑，結果不明就停下。被 workflow 拒（422 或靜默忽略）時原樣回報，
+ * **不要**自己換一個狀態重試；列在 `notApplied` 的筆重送時別再帶 notes（第一次已寫入）。
  */
 export async function applyUpdates(
   client: Client,
   targets: ValidUpdate[],
+  progress: UpdateProgress = {},
 ): Promise<{ results: UpdateResult[]; summary: { ok: number; fail: number; total: number } }> {
   const results: UpdateResult[] = [];
+  const done = (r: UpdateResult) => {
+    results.push(r);
+    progress.onResult?.(r);
+  };
   const login = await loginFor(client, targets);
+  let held = false;
   for (const t of targets) {
+    if (held) {
+      results.push({ key: t.key, ok: false, error: HELD_BACK });
+      continue;
+    }
+    progress.onSend?.(t.key);
     let append: { original: string; expected: string } | undefined;
     try {
       let payload: Record<string, unknown> = { ...t.fields };
@@ -293,7 +310,9 @@ export async function applyUpdates(
       }
       await client.send("PUT", `/issues/${t.key}.json`, { issue: payload });
     } catch (e) {
-      results.push({ key: t.key, ok: false, error: e instanceof Error ? e.message : String(e) });
+      const error = e instanceof Error ? e.message : String(e);
+      held = isUnknownOutcome(error);
+      done({ key: t.key, ok: false, error });
       continue;
     }
     const sent = Object.keys(t.fields).sort();
@@ -303,9 +322,10 @@ export async function applyUpdates(
       if (append && !appendLanded(append.original, append.expected, fresh.description)) notApplied.push("description_append");
       const changed = sent.filter((k) => !notApplied.includes(k));
       if (notApplied.length === 0) {
-        results.push({ key: t.key, ok: true, changed });
+        done({ key: t.key, ok: true, changed });
       } else {
-        results.push({
+        const appended = t.fields.description_append !== undefined && !notApplied.includes("description_append");
+        done({
           key: t.key,
           ok: false,
           changed,
@@ -313,11 +333,12 @@ export async function applyUpdates(
           error:
             `伺服器回成功，但讀回 ${notApplied.join(", ")} 不如預期（status_id／priority_id 多半是 workflow 不允許此轉換或欄位唯讀；` +
             `description_append 多半是有人同時在改概述）` +
-            (t.fields.notes ? "；notes 已寫入，重送時別再帶" : ""),
+            (t.fields.notes ? "；notes 已寫入，重送時別再帶" : "") +
+            (appended ? "；description_append 已寫入，重送時要拿掉它（不拿掉概述會再附一段）" : ""),
         });
       }
     } catch (e) {
-      results.push({
+      done({
         key: t.key,
         ok: false,
         changed: sent,

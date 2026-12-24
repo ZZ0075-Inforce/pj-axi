@@ -41,9 +41,11 @@ export function appendLanded(original: string, expected: string, actual: string)
   return normalizeText(actual) === normalizeText(expected) && normalizeText(actual).startsWith(normalizeText(original));
 }
 
-export function appendMismatchError(issueId: number, original: string, expected: string, actual: string): LawpjError {
-  return new LawpjError("http_error", `#${issueId} 概述讀回與預期不符，原文可能被動到`, {
-    hint: "可能有人同時在改這張 issue 的概述；到網頁看變更紀錄，必要時從 details.original 還原",
+export function appendMismatchError(issueId: number, original: string, expected: string, actual: string, sent = "概述"): LawpjError {
+  return new LawpjError("http_error", `#${issueId} 概述讀回與預期不符，原文可能被動到（${sent}已送出）`, {
+    hint:
+      `不要直接重送（會重複寫入）。可能有人同時在改這張 issue 的概述；用 pj-axi issue get ${issueId} --journals --details --attachments --full ` +
+      "看附件與變更紀錄（沒有 pj-axi 就到網頁看變更紀錄）；要還原時原文是 description 那筆變更的舊值（CLI 輸出在 changes 表的 from）。",
     details: { original, expected, actual },
   });
 }
@@ -72,6 +74,8 @@ export async function appendDescription(
       });
     },
   );
-  if (!appendLanded(original, expected, actual)) throw appendMismatchError(issueId, original, expected, actual);
+  if (!appendLanded(original, expected, actual)) {
+    throw appendMismatchError(issueId, original, expected, actual, extra.uploads ? "附件與概述" : "概述");
+  }
   return { original, description: actual };
 }

@@ -1,7 +1,7 @@
 // 依大綱批次建立含父子結構的 issue tree（原 redmine_issue_tree.py 的 create）。
-// 流程：validate（純函式）→ resolve（查目標，不寫）→ apply（深度優先建立、逐筆失敗續跑）。
+// 流程：validate（純函式）→ resolve（查目標，不寫）→ apply（深度優先建立；失敗續跑，結果不明就停下）。
 
-import { type Client, isUnknownOutcome, LawpjError } from "./client.ts";
+import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, unknownWriteError } from "./client.ts";
 import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl } from "./issues.ts";
@@ -201,15 +201,27 @@ function skipped(tree: ValidNode[], reason: string): CreateResult[] {
   }));
 }
 
-/** 深度優先建立、自動串 parent_issue_id；單筆失敗續跑，父失敗則子標 skipped。 */
+/** 逐筆寫入的進度回呼；沒送出的節點不會呼叫。 */
+export type CreateProgress = {
+  onSend?(subject: string, parentId: number | undefined): void;
+  onResult?(result: CreateResult): void;
+};
+
+/** 深度優先建立、自動串 parent_issue_id；單筆失敗續跑，父失敗則子標 skipped；結果不明就停下。 */
 export async function applyCreatePlan(
   client: Client,
   plan: ValidCreatePlan,
   target: CreateTarget,
+  progress: CreateProgress = {},
 ): Promise<{ results: CreateResult[]; summary: { ok: number; fail: number; total: number } }> {
+  let held = false;
   async function walk(nodes: ValidNode[], parentId: number | undefined): Promise<CreateResult[]> {
     const out: CreateResult[] = [];
     for (const node of nodes) {
+      if (held) {
+        out.push(...skipped([node], HELD_BACK));
+        continue;
+      }
       const payload: Record<string, unknown> = {
         ...node.fields,
         project_id: target.projectId,
@@ -218,20 +230,22 @@ export async function applyCreatePlan(
       };
       if (parentId) payload.parent_issue_id = parentId;
       const r: CreateResult = { subject: node.fields.subject, ok: false };
+      progress.onSend?.(node.fields.subject, parentId);
       try {
         const res = await client.send<{ issue?: { id: number } }>("POST", "/issues.json", { issue: payload });
         const id = res?.issue?.id;
-        if (!id) throw new LawpjError("http_error", "建立後沒有拿到 issue id");
+        if (!id) throw unknownWriteError("POST", "/issues.json", "建立後沒有拿到 issue id");
         r.ok = true;
         r.id = id;
         r.url = issueUrl(client.baseUrl, id);
-        if (node.children.length) r.children = await walk(node.children, id);
       } catch (e) {
         r.error = e instanceof Error ? e.message : String(e);
-        if (node.children.length) {
-          r.children = skipped(node.children, isUnknownOutcome(r.error) ? "父節點結果不明，略過" : "父節點建立失敗，略過");
-        }
+        held = isUnknownOutcome(r.error);
+        if (node.children.length) r.children = skipped(node.children, held ? "父節點結果不明，略過" : "父節點建立失敗，略過");
       }
+      progress.onResult?.(r);
+      // 子樹在回報父節點之後才送，進度的順序才和實際寫入一致
+      if (r.ok && node.children.length) r.children = await walk(node.children, r.id);
       out.push(r);
     }
     return out;

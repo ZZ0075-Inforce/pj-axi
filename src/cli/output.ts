@@ -1,7 +1,7 @@
 // AXI 輸出層：TOON 本體＋尾端 help[]；錯誤一律結構化寫 stdout（代理不讀 stderr 也看得到）。
 
 import { encode } from "@toon-format/toon";
-import { LawpjError, needsCheck } from "../core/index.ts";
+import { LawpjError, needsCheck, UNKNOWN_WAIT } from "../core/index.ts";
 
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
@@ -46,6 +46,25 @@ export function render(data: Record<string, unknown>, help: string[] = []): stri
   const body = encode(mask(data));
   const tail = renderHelp(help.map(maskText));
   return tail ? `${body}\n${tail}` : body;
+}
+
+/**
+ * 批次寫入的逐筆進度：做完一筆就寫 stdout，行程在中途被中止時才看得到送到哪。
+ * `send` 在送出前呼叫，`done` 在拿到結果後呼叫。
+ */
+export function writeProgress(total: number, check: string) {
+  let n = 0;
+  const line = (text: string) => process.stdout.write(`${maskText(text.replace(/\s+/g, " "))}\n`);
+  // 這行不能含 UNKNOWN_OUTCOME：它每次都印，會讓照那串字判斷的人把成功的批次當成要查
+  line(`# 逐筆寫入 ${total} 筆。中途被中止時：只有「送出」沒有「結果」的那筆不知道有沒有寫進去，沒有「送出」的沒送；不要整份重跑，先查（${check}）。${UNKNOWN_WAIT}`);
+  return {
+    send(what: string) {
+      line(`送出 ${++n}/${total}：${what}`);
+    },
+    done(outcome: string) {
+      line(`結果 ${n}/${total}：${outcome}`);
+    },
+  };
 }
 
 export function print(data: Record<string, unknown>, help: string[] = []): void {

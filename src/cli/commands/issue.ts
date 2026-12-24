@@ -6,6 +6,7 @@ import {
   applyUpdates,
   type CreateResult,
   getIssue,
+  HELD_BACK,
   type Issue,
   type IssueInclude,
   isUnknownOutcome,
@@ -19,6 +20,8 @@ import {
   resolveProject,
   RESOLVED_STATUS_NAME,
   searchIssues,
+  UNKNOWN_WAIT,
+  type UpdateResult,
   validateCreatePlan,
   validateUpdatePlan,
   type ValidNode,
@@ -35,7 +38,7 @@ import {
   str,
 } from "../command.ts";
 import { readJson, readText } from "../context.ts";
-import { compact, print, truncate, UsageError } from "../output.ts";
+import { compact, print, truncate, UsageError, writeProgress } from "../output.ts";
 
 const LIST_EXTRA_FIELDS = ["tracker", "assignee", "start", "due", "estimated", "spent", "updated", "parent", "url"];
 
@@ -243,12 +246,26 @@ function unknownParents(rs: CreateResult[], parent: number | undefined, out = ne
 
 const WORKFLOW_HELP = "notApplied 的欄位沒生效：狀態被 workflow 擋就原樣回報使用者，不要自己換狀態重試";
 
+const hasHeld = (rs: { error?: string; children?: CreateResult[] }[]): boolean =>
+  rs.some((r) => r.error === HELD_BACK || hasHeld(r.children ?? []));
+
+/** `issue update`／`resolve` 的逐筆進度。 */
+function updateProgress(total: number) {
+  const progress = writeProgress(total, "pj-axi issue get <id> --journals --details");
+  return {
+    onSend: (key: number) => progress.send(`#${key}`),
+    onResult: (r: UpdateResult) => progress.done(r.error ?? "ok"),
+  };
+}
+
 /** 有結果不明或沒核對到的筆時的 help；沒有就回 undefined，照一般的給。 */
 function checkHelp(results: { key: number; error?: string; notApplied?: string[] }[]): string[] | undefined {
   const check = results.filter((r) => needsCheck(r.error));
   if (check.length === 0) return undefined;
   return [
     ...check.map((r) => `看變更紀錄確認有沒有寫進去：pj-axi issue get ${r.key} --journals --details`),
+    ...(results.some((r) => isUnknownOutcome(r.error)) ? [UNKNOWN_WAIT] : []),
+    ...(results.some((r) => r.error === HELD_BACK) ? ["標「未送出」的沒有送到伺服器：查清楚結果不明那筆後，只把沒寫成的組成新 plan 重送"] : []),
     ...(results.some((r) => r.notApplied) ? [WORKFLOW_HELP] : []),
   ];
 }
@@ -283,7 +300,16 @@ export const issueCreate: Command = {
       );
       return;
     }
-    const { results, summary } = await applyCreatePlan(c.client, plan, target);
+    // issue list --parent 只列直接子單，所以子節點要查「送出」那行標的父單
+    const byParent = "pj-axi issue list --parent <那行標的父 id> --anyone --status all";
+    const progress = writeProgress(
+      plan.nodeCount,
+      target.parentIssueId ? byParent : `pj-axi issue list --project ${target.projectId} --anyone --status all；那行標了父 id 的改查 ${byParent}`,
+    );
+    const { results, summary } = await applyCreatePlan(c.client, plan, target, {
+      onSend: (subject, parentId) => progress.send(`「${subject}」${parentId ? `（父 #${parentId}）` : ""}`),
+      onResult: (r) => progress.done(r.ok ? `ok #${r.id}` : (r.error ?? "失敗")),
+    });
     const unknown = [...unknownParents(results, target.parentIssueId)];
     const help = unknown.length
       ? [
@@ -292,6 +318,8 @@ export const issueCreate: Command = {
               `先查有沒有建出來：pj-axi issue list ${parent ? `--parent ${parent}` : `--project ${target.projectId}`} --anyone --status all`,
           ),
           "結果不明的筆可能已經建立（issue 刪不掉）；查過確認沒建出來之前，不要再送",
+          UNKNOWN_WAIT,
+          ...(hasHeld(results) ? ["標「未送出」的沒有送到伺服器：查清楚後，只把沒建出來的併成新 plan（成功的不要重建）"] : []),
         ]
       : summary.fail
         ? ["把失敗的子樹重組成新 plan 再跑一次（成功的不要重建）"]
@@ -347,7 +375,7 @@ export const issueUpdate: Command = {
       print({ mode: "preview", targets: rows, notes, descriptions, warnings }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
       return;
     }
-    const { results, summary } = await applyUpdates(c.client, targets);
+    const { results, summary } = await applyUpdates(c.client, targets, updateProgress(targets.length));
     print(
       {
         mode: "applied",
@@ -436,7 +464,7 @@ export const issueResolve: Command = {
       return;
     }
     if (toSend.length === 0) throw new UsageError("沒有可送的 issue（先不帶 --apply 看 send 欄的原因）");
-    const { results, summary } = await applyResolve(c.client, toSend, preview.status.id, { notes });
+    const { results, summary } = await applyResolve(c.client, toSend, preview.status.id, { notes, ...updateProgress(toSend.length) });
     print(
       {
         mode: "applied",
@@ -448,7 +476,7 @@ export const issueResolve: Command = {
       },
       checkHelp(results) ??
         (summary.fail
-          ? [WORKFLOW_HELP, ...(notes ? ["重送時別再帶 --notes-file（第一次已寫入）"] : [])]
+          ? [WORKFLOW_HELP, ...(notes && results.some((r) => r.notApplied) ? ["notApplied 那張重送時別再帶 --notes-file（第一次已寫入）"] : [])]
           : [`pj-axi issue list --project ${arg} --status closed --limit 10`]),
     );
     if (summary.fail) process.exitCode = 1;

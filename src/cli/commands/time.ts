@@ -31,11 +31,13 @@ import {
   isDate,
   issueSubjects,
   isUnknownOutcome,
+  HELD_BACK,
+  UNKNOWN_WAIT,
   type CellEdit,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
 import { readJson } from "../context.ts";
-import { compact, print, UsageError, withHelp } from "../output.ts";
+import { compact, print, UsageError, withHelp, writeProgress } from "../output.ts";
 
 export const timeList: Command = {
   name: "time list",
@@ -151,19 +153,38 @@ export const timeCreate: Command = {
     }
     const results: Record<string, unknown>[] = [];
     let fail = 0;
+    let held = false;
+    const dates = [...new Set(entries.map((e) => e.spentOn))];
+    const lookup = (d: string) => `pj-axi time list --date ${d}`;
+    const progress = writeProgress(entries.length, dates.map(lookup).join("、"));
     for (const e of entries) {
+      const row = { date: e.spentOn, issue: e.issueId, hours: e.hours };
+      if (held) {
+        fail++;
+        results.push({ ok: false, id: "", ...row, error: HELD_BACK });
+        continue;
+      }
+      progress.send(`issue ${e.issueId} ${e.spentOn} ${e.hours}h`);
       try {
         const t = await createTimeEntry(c.client, e);
         results.push({ ok: true, id: t.id, date: t.spentOn, issue: e.issueId, hours: t.hours });
+        progress.done(`ok（id ${t.id}）`);
       } catch (err) {
         fail++;
-        results.push({ ok: false, id: "", date: e.spentOn, issue: e.issueId, hours: e.hours, error: (err as Error).message });
+        const error = (err as Error).message;
+        held = isUnknownOutcome(error);
+        results.push({ ok: false, id: "", ...row, error });
+        progress.done(error);
       }
     }
+    const ok = entries.length - fail;
     const unknown = new Set(results.filter((r) => isUnknownOutcome(r.error as string | undefined)).map((r) => String(r.date)));
+    const resend =
+      (ok ? `成功的 ${ok} 筆已經登入：整份 plan 重跑會重複登工時，只重送失敗的` : "只重送失敗的") +
+      (unknown.size ? "與未送出的；結果不明那筆先查，確認沒登到才重送" : "");
     const help = unknown.size
-      ? [...[...unknown].map((d) => `先查當天工時：pj-axi time list --date ${d}`), "確認沒登到才重送那幾筆；直接重送整份 plan 會重複登工時"]
-      : ["pj-axi time list --date today"];
+      ? [...[...unknown].map((d) => `先查當天工時：${lookup(d)}`), UNKNOWN_WAIT, resend]
+      : [...(fail ? [resend] : []), ...dates.map((d) => `查工時：${lookup(d)}`)];
     print({ mode: "applied", summary: { ok: entries.length - fail, fail, total: entries.length }, results }, help);
     if (fail) process.exitCode = 1;
   },
@@ -327,7 +348,7 @@ export const ganttSet: Command = {
     if (r.skippedIssueIds.length) {
       applied.skippedAllocations = `起訖${unknown ? "沒確認改成" : "沒改成"}，這些 issue 的分配沒寫：${r.skippedIssueIds.join(", ")}`;
     }
-    print(applied, unknown ? check : ["讀回確認：pj-axi gantt get"]);
+    print(applied, unknown ? [...check, UNKNOWN_WAIT] : ["讀回確認：pj-axi gantt get"]);
     if (r.dateResults.some((d) => !d.ok)) process.exitCode = 1;
   },
 };
