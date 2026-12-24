@@ -45,7 +45,7 @@ export function appendMismatchError(issueId: number, original: string, expected:
   return new LawpjError("http_error", `#${issueId} 概述讀回與預期不符，原文可能被動到（${sent}已送出）`, {
     hint:
       `不要直接重送（會重複寫入）。可能有人同時在改這張 issue 的概述；用 pj-axi issue get ${issueId} --journals --details --attachments --full ` +
-      "看附件與變更紀錄，要還原時原文在 changes 表 description 那筆的 from。",
+      "看附件與變更紀錄（沒有 pj-axi 就到網頁看變更紀錄）；要還原時原文是 description 那筆變更的舊值（CLI 輸出在 changes 表的 from）。",
     details: { original, expected, actual },
   });
 }

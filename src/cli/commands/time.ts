@@ -348,7 +348,7 @@ export const ganttSet: Command = {
     if (r.skippedIssueIds.length) {
       applied.skippedAllocations = `起訖${unknown ? "沒確認改成" : "沒改成"}，這些 issue 的分配沒寫：${r.skippedIssueIds.join(", ")}`;
     }
-    print(applied, unknown ? check : ["讀回確認：pj-axi gantt get"]);
+    print(applied, unknown ? [...check, UNKNOWN_WAIT] : ["讀回確認：pj-axi gantt get"]);
     if (r.dateResults.some((d) => !d.ok)) process.exitCode = 1;
   },
 };

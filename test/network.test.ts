@@ -277,6 +277,11 @@ describe("分兩段寫入與讀回時斷線", () => {
     expect(out).toContain(ganttCheck);
   });
 
+  it("重複寫入 2：gantt set 起訖結果不明的 help[] 要人隔幾分鐘再查", async () => {
+    const { out } = await run(ganttSet(), routes({ ...ganttRoutes, "PUT /issues/50.json": dropped }));
+    expect(helpOf(out)).toContain(WAIT);
+  });
+
   it("需求 4：gantt set 起訖已改、分配被拒時，講明起訖已改並指向 gantt get", async () => {
     const fetch = routes({ ...ganttRoutes, "PUT /issues/50.json": {}, [bulk]: refused });
     const { out } = await run(ganttSet(), fetch);
@@ -511,6 +516,8 @@ describe("第一筆結果不明就停下", () => {
     expect(out).toContain("前面有一筆結果不明，未送出");
     expect(out).toContain("total: 4");
     expect(helpOf(out)).toContain("pj-axi issue list --parent 90 --anyone --status all");
+    // 行程中途被中止就沒有 help[]，開頭那行得讓子節點查得到
+    expect(out.split("\n")[0]).toContain("pj-axi issue list --parent <那行標的父 id> --anyone --status all");
   });
 
   it.each([
@@ -538,6 +545,23 @@ describe("第一筆結果不明就停下", () => {
     expect(seen).toContain("結果 1/2：");
     expect(seen).toContain("送出 2/2");
     expect(seen).not.toContain("結果 2/2");
+  });
+});
+
+describe("進度行與重送提示", () => {
+  it("重複寫入 4：進度行一樣遮掉網址裡的帳密（main 的遮蔽規則）", async () => {
+    const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "看 https://u:pw@example.invalid/a" }] });
+    const reply: Route = { status: 422, body: { errors: ["https://u:pw@example.invalid/b"] } };
+    const { out } = await run(["issue", "create", "--plan", plan, "--apply"], routes({ ...createRoutes, "POST /issues.json": reply }));
+    expect(out).not.toContain("u:pw@");
+    expect(out).toMatch(/送出 1\/1：.*\*\*\*@example\.invalid\/a/);
+    expect(out).toMatch(/結果 1\/1：.*\*\*\*@example\.invalid\/b/);
+  });
+
+  it("重複寫入 4：issue resolve 被拒的那幾張沒寫進討論，不叫人拿掉 --notes-file", async () => {
+    const argv = ["issue", "resolve", "7", "--notes-file", file("n.txt", "已完成"), "--apply"];
+    const { out } = await run(argv, routes(resolveRoutes({ status: 422, body: { errors: ["x"] } })));
+    expect(helpOf(out)).not.toContain("--notes-file");
   });
 });
 
@@ -574,5 +598,7 @@ describe("已寫入的部分要講清楚", () => {
     expect(out).toContain("附件與概述已送出");
     expect(out).toContain("pj-axi issue get 50 --journals --details --attachments --full");
     expect(out).not.toContain("details.original");
+    // 同一段 hint 也顯示在沒有 CLI 的下游畫面
+    expect(out).toContain("到網頁看變更紀錄");
   });
 });

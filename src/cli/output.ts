@@ -54,7 +54,7 @@ export function render(data: Record<string, unknown>, help: string[] = []): stri
  */
 export function writeProgress(total: number, check: string) {
   let n = 0;
-  const line = (text: string) => process.stdout.write(`${text.replace(/\s+/g, " ")}\n`);
+  const line = (text: string) => process.stdout.write(`${maskText(text.replace(/\s+/g, " "))}\n`);
   // 這行不能含 UNKNOWN_OUTCOME：它每次都印，會讓照那串字判斷的人把成功的批次當成要查
   line(`# 逐筆寫入 ${total} 筆。中途被中止時：只有「送出」沒有「結果」的那筆不知道有沒有寫進去，沒有「送出」的沒送；不要整份重跑，先查（${check}）。${UNKNOWN_WAIT}`);
   return {

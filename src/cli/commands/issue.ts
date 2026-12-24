@@ -300,9 +300,11 @@ export const issueCreate: Command = {
       );
       return;
     }
+    // issue list --parent 只列直接子單，所以子節點要查「送出」那行標的父單
+    const byParent = "pj-axi issue list --parent <那行標的父 id> --anyone --status all";
     const progress = writeProgress(
       plan.nodeCount,
-      `pj-axi issue list ${target.parentIssueId ? `--parent ${target.parentIssueId}` : `--project ${target.projectId}`} --anyone --status all`,
+      target.parentIssueId ? byParent : `pj-axi issue list --project ${target.projectId} --anyone --status all；那行標了父 id 的改查 ${byParent}`,
     );
     const { results, summary } = await applyCreatePlan(c.client, plan, target, {
       onSend: (subject, parentId) => progress.send(`「${subject}」${parentId ? `（父 #${parentId}）` : ""}`),
@@ -474,7 +476,7 @@ export const issueResolve: Command = {
       },
       checkHelp(results) ??
         (summary.fail
-          ? [WORKFLOW_HELP, ...(notes ? ["重送時別再帶 --notes-file（第一次已寫入）"] : [])]
+          ? [WORKFLOW_HELP, ...(notes && results.some((r) => r.notApplied) ? ["notApplied 那張重送時別再帶 --notes-file（第一次已寫入）"] : [])]
           : [`pj-axi issue list --project ${arg} --status closed --limit 10`]),
     );
     if (summary.fail) process.exitCode = 1;

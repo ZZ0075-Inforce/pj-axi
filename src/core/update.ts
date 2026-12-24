@@ -277,7 +277,7 @@ export type UpdateProgress = {
 
 /**
  * 逐筆 PUT 後讀回比對，單筆失敗續跑，結果不明就停下。被 workflow 拒（422 或靜默忽略）時原樣回報，
- * **不要**自己換一個狀態重試；重送時也別再帶 notes（第一次已寫入）。
+ * **不要**自己換一個狀態重試；列在 `notApplied` 的筆重送時別再帶 notes（第一次已寫入）。
  */
 export async function applyUpdates(
   client: Client,
