@@ -11,7 +11,7 @@ export function isRequirementCode(s: string): boolean {
   return CODE_RE.test(s.trim().toUpperCase());
 }
 
-/** 搜尋結果標題「專案: ITG026-040 R6 Inforce Gen AI」→ 去掉前綴，留完整專案名。 */
+/** 搜尋結果標題「專案: ITX999-001 示範專案」→ 去掉前綴，留完整專案名。 */
 export function stripProjectPrefix(title: string): string {
   return title.replace(/^專案:\s*/, "").trim();
 }
