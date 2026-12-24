@@ -28,7 +28,7 @@ export const apiGet: Command = {
   usage: "pj-axi api get <path> [--query k=v]... [--no-set-filter]",
   options: { query: { type: "string", multiple: true }, "no-set-filter": { type: "boolean" } },
   notes: [
-    "path 是相對路徑且帶 .json，開頭的 / 可省略（Git Bash 請省略）：issues/214808.json、projects/12961/versions.json。不收完整網址。",
+    "path 是相對路徑且帶 .json，開頭的 / 可省略（Git Bash 請省略）：issues/90004.json、projects/90002/versions.json。不收完整網址。",
     "query 用 --query 傳、不要寫進 path：--query include=children,relations --query limit=5",
     "預設會帶 set_filter=1（Easy Redmine 不帶會亂套過濾）；要看原始行為加 --no-set-filter。",
     "不分頁的端點（例 /activity.json）會整包輸出，記得帶 limit。只能 GET，沒有寫入。",
@@ -37,7 +37,7 @@ export const apiGet: Command = {
     const raw = needPositional(positionals, 0, "path", this.usage);
     if (/^[A-Za-z]:[\\/]/.test(raw)) {
       throw new UsageError(`path 被轉成了 Windows 路徑：${raw}`, [
-        "Git Bash 會把 / 開頭的參數改寫成磁碟路徑；去掉開頭的 /（例：issues/214808.json）或設 MSYS_NO_PATHCONV=1",
+        "Git Bash 會把 / 開頭的參數改寫成磁碟路徑；去掉開頭的 /（例：issues/90004.json）或設 MSYS_NO_PATHCONV=1",
       ]);
     }
     if (raw.includes("://") || raw.startsWith("//")) {

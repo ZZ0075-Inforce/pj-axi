@@ -16,7 +16,7 @@ vi.mock("../src/cli/version.ts", async (original) => ({
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
-const me: Route = { body: { user: { id: 651, login: "tester", firstname: "測試", lastname: "帳號" } } };
+const me: Route = { body: { user: { id: 90003, login: "demo-user", firstname: "示範", lastname: "使用者" } } };
 
 const refused: FetchLike = async () => {
   throw new TypeError("fetch failed", {
@@ -56,7 +56,7 @@ describe("doctor", () => {
     expect(out).toContain("ok: true");
     expect(out).not.toContain(",fail,");
     expect(out).toContain("checks[6]{item,status,detail,fix}:");
-    expect(item(out, "auth")).toContain("tester (id 651)");
+    expect(item(out, "auth")).toContain("demo-user (id 90003)");
     expect(item(out, "url")).toContain("https://lawpj.lawbroker.com.tw（預設）");
     expect(calls).toHaveLength(1);
     expect(out).not.toContain(KEY);

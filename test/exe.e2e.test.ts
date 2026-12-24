@@ -15,7 +15,7 @@ const source = process.env.PJ_AXI_EXE;
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 const routes: Record<string, unknown> = {
-  "/users/current.json": { user: { id: 651, login: "tester", firstname: "測試", lastname: "帳號" } },
+  "/users/current.json": { user: { id: 90003, login: "demo-user", firstname: "示範", lastname: "使用者" } },
   "/issues.json": { issues: [], total_count: 0 },
   "/time_entries.json": { time_entries: [], total_count: 0 },
   "/enumerations/time_entry_activities.json": { time_entry_activities: [{ id: 9, name: "開發" }] },
@@ -92,7 +92,7 @@ describe.skipIf(!source)("pj-axi.exe", () => {
 
   it("首頁顯示身分", async () => {
     const { code, out } = await run();
-    expect(out).toContain("(id 651)");
+    expect(out).toContain("(id 90003)");
     expect(code).toBe(0);
   });
 
