@@ -120,15 +120,17 @@ describe("applyPlan（先改起訖、再寫分配）", () => {
   it("成功路徑：PUT issue 在 PUT bulk_update_or_create 之前，分配全寫", async () => {
     const { fetch, calls } = fakeFetch({
       "PUT /issues/1.json": { status: 204 },
+      "GET /issues/1.json": { body: { issue: { id: 1, start_date: "2026-09-25", due_date: "2026-09-25" } } },
       "PUT /easy_gantt_resources/bulk_update_or_create.json": { status: 200, body: {} },
     });
     const r = await applyPlan(createClient({ apiKey: "x", fetch }), { issues: [moved, other], edits, window, userId: 651 });
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       "PUT /issues/1.json",
+      "GET /issues/1.json",
       "PUT /easy_gantt_resources/bulk_update_or_create.json",
     ]);
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ issue: { start_date: "2026-09-25", due_date: "2026-09-25" } });
-    const sent = JSON.parse(calls[1]!.init.body as string).resources as { issue_id: number }[];
+    const sent = JSON.parse(calls[2]!.init.body as string).resources as { issue_id: number }[];
     expect(new Set(sent.map((x) => x.issue_id))).toEqual(new Set([1, 2]));
     expect(r.dateResults).toEqual([{ issueId: 1, ok: true }]);
     expect(r.skippedIssueIds).toEqual([]);

@@ -73,7 +73,16 @@ pj-axi hours ITG026-040               # 我在這張需求單花了多少工時
 
 ### 寫入（預覽 → `--apply`）
 
-所有寫入指令都先不加 `--apply` 預覽，內容正確再加 `--apply` 送出。送出後會讀回比對，沒生效的欄位列在 `notApplied`、結果 `ok: false`。
+所有寫入指令都先不加 `--apply` 預覽，內容正確再加 `--apply` 送出。送出後有核對的只有下列幾種，其他（`time create`、`time delete`、`upload --to notes`、`gantt set` 的逐日分配）不讀回，要確認就自己查：
+
+| 指令 | 送出後核對什麼 | 不符時 |
+|---|---|---|
+| `issue update`、`issue resolve` | 讀回 issue 比對送出的欄位（討論不比） | 列在 `notApplied`、`ok: false` |
+| `issue create` | 不另外讀回；比對建立回應的追蹤類型、父單、指派、起訖、預估 | 列在 `notApplied`、`ok: false`（issue 已建立，不要重建） |
+| `upload --to description` | 讀回概述，核對原文與新段落 | 回報錯誤 |
+| `gantt set` | 改完起訖後讀回 | 該張 `ok: false`、分配不寫 |
+
+`issue create` 的 plan 出現不認得的鍵、`issue update` 給空字串或 `null`（不支援清空欄位）都會直接報錯，不會略過。
 
 `issue create`、`issue update`、`time create`、`gantt set` 要先把內容寫成 plan JSON 檔（UTF-8）；`issue resolve`、`upload`、`time delete` 直接在指令後面給編號或檔案。例：登工時（`entries.json`）
 
@@ -110,7 +119,7 @@ pj-axi time create --plan entries.json --apply    # 送出
   ```
 
 - 要補內容到 issue，預設用「概述補充段」（`description_append`）附加在概述最下方，不會蓋掉原文；`description` 是整段取代，要先取回原文再改。
-- 狀態轉換受 workflow 限制，不允許的狀態在預覽階段就會被擋。`issue resolve` 只會把狀態改成「已解決」；撤銷、已結束請用 `issue update`。
+- 狀態轉換受 workflow 限制，不允許的狀態在預覽階段就會被擋；允許狀態或可指派清單查詢出錯（5xx、非 JSON）時預覽直接失敗，稍後再跑。`issue resolve` 只會把狀態改成「已解決」；撤銷、已結束請用 `issue update`。
 
 **查代號對照**：狀態、優先級、成員、活動都用 id 指定，名稱換 id 用 `pj-axi ref`：
 
@@ -154,7 +163,7 @@ pj-axi ref activities                 # 登工時一定要指定活動
 | `time create` 有幾筆失敗 | 成功的幾筆**已經登入**，整份 plan 重跑會重複登工時：只重送失敗與未送出的 |
 | 批次寫入中途被中止 | 看已印出的 `送出`／`結果` 行：只有「送出」的那筆要先查，沒有「送出」的沒送；不要整份重跑 |
 | `PUT 成功但讀回失敗` | 已經寫進去、只是沒核對到；先看該 issue，不要直接重送 |
-| `ok: false` 與 `notApplied` | 伺服器沒接受某些欄位（多半是 workflow 不允許的狀態）；先用 `ref statuses --issue <id>` 查可轉狀態 |
+| `ok: false` 與 `notApplied` | 伺服器沒接受某些欄位（多半是 workflow 不允許的狀態）；先用 `ref statuses --issue <id>` 查可轉狀態。`issue create` 出現時 issue 已經建立，不要重建，用 `issue update` 或到網頁補改 |
 | 中文變問號或亂碼，或 `--plan -` 回 `invalid_input` | 見「寫入」一節：改用 UTF-8 檔案加 `--plan <檔案路徑>`，不要用管線，也不要直接在命令列帶中文 |
 | `invalid_input`：檔案「不是 UTF-8」 | 見「寫入」一節：把 plan 檔或討論檔存成 UTF-8 再重跑 |
 | 某端點回 401／403／404 | 見 [docs/api-notes.md](docs/api-notes.md)，記錄了一般使用者權限下哪些端點可用 |

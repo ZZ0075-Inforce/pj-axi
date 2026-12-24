@@ -254,11 +254,15 @@ function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}
 
 function resultRows(rs: CreateResult[], depth = 0, out: Record<string, unknown>[] = []) {
   for (const r of rs) {
-    out.push(compact({ level: depth, ok: r.ok, id: r.id, subject: `${"  ".repeat(depth)}${r.subject}`, url: r.url, error: r.error }));
+    out.push(
+      compact({ level: depth, ok: r.ok, id: r.id, subject: `${"  ".repeat(depth)}${r.subject}`, url: r.url, notApplied: r.notApplied?.join(" "), error: r.error }),
+    );
     resultRows(r.children ?? [], depth + 1, out);
   }
   return out;
 }
+
+const flatResults = (rs: CreateResult[]): CreateResult[] => rs.flatMap((r) => [r, ...flatResults(r.children ?? [])]);
 
 /** 結果不明的節點掛在哪些父 issue 下（undefined＝需求單頂層）。 */
 function unknownParents(rs: CreateResult[], parent: number | undefined, out = new Set<number | undefined>()) {
@@ -306,6 +310,8 @@ export const issueCreate: Command = {
     'issue 模式：{"mode":"issue","key":214808,"tree":[…]}——tree 頂層成為該 issue 的子任務，追蹤類型沿用父 issue。',
     "沒指定 assigned_to_id 時預設指派本人（部分追蹤類型必填指派）。",
     "節點可帶 priority_id（優先級，pj-axi ref priorities 查）；不給就用 LawPJ 預設，子節點不會繼承父節點的。",
+    "plan 與節點只收上面這些欄位（tracker_id 只能寫在 plan 最外層），打錯或多的鍵直接報錯。",
+    "--apply 會比對建立回應的追蹤類型、父單、指派、起訖、預估；不同的列在 notApplied、ok: false——issue 已經建立，不要重建。",
   ],
   async run(ctx, v) {
     const planPath = str(v.plan);
@@ -336,19 +342,26 @@ export const issueCreate: Command = {
       onResult: (r) => progress.done(r.ok ? `ok #${r.id}` : (r.error ?? "失敗")),
     });
     const unknown = [...unknownParents(results, target.parentIssueId)];
-    const help = unknown.length
+    const all = flatResults(results);
+    const mismatched = all.filter((r) => r.notApplied);
+    const help = mismatched.length
       ? [
-          ...unknown.map(
-            (parent) =>
-              `先查有沒有建出來：pj-axi issue list ${parent ? `--parent ${parent}` : `--project ${target.projectId}`} --anyone --status all`,
-          ),
-          "結果不明的筆可能已經建立（issue 刪不掉）；查過確認沒建出來之前，不要再送",
-          UNKNOWN_WAIT,
-          ...(hasHeld(results) ? ["標「未送出」的沒有送到伺服器：查清楚後，只把沒建出來的併成新 plan（成功的不要重建）"] : []),
+          ...mismatched.map((r) => `核對已建立的欄位：pj-axi issue get ${r.id}`),
+          "有 notApplied 的 issue 已經建立（刪不掉），不要重建；指派、起訖、預估用 issue update 補，追蹤類型與父單到網頁改",
         ]
-      : summary.fail
-        ? ["把失敗的子樹重組成新 plan 再跑一次（成功的不要重建）"]
-        : [];
+      : [];
+    if (unknown.length) {
+      help.push(
+        ...unknown.map(
+          (parent) => `先查有沒有建出來：pj-axi issue list ${parent ? `--parent ${parent}` : `--project ${target.projectId}`} --anyone --status all`,
+        ),
+        "結果不明的筆可能已經建立（issue 刪不掉）；查過確認沒建出來之前，不要再送",
+        UNKNOWN_WAIT,
+        ...(hasHeld(results) ? ["標「未送出」的沒有送到伺服器：查清楚後，只把沒建出來的併成新 plan（成功與已建立的不要重建）"] : []),
+      );
+    } else if (all.some((r) => !r.ok && !r.notApplied)) {
+      help.push("把失敗的子樹重組成新 plan 再跑一次（成功與已建立的不要重建）");
+    }
     print({ mode: "applied", target: targetOut, summary, results: resultRows(results) }, help);
     if (summary.fail) process.exitCode = 1;
   },
@@ -363,7 +376,8 @@ export const issueUpdate: Command = {
     'plan：{"targets":[{"key":210459,"notes":"原因：…\\n處理：…"},{"key":210461,"notes":"已修正，麻煩重測","status_id":6,"assigned_to_id":123}]}',
     "可改欄位：subject（標題）, notes, status_id, priority_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
     "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
-    "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。不支援清空。兩者不能同時給。",
+    "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。兩者不能同時給。",
+    "任何欄位都不支援清空：給空字串或 null 直接報錯，不改的欄位整個拿掉。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
     "討論送出後收不回（LawPJ 的 API 不給改、不給刪討論，要刪只能由本人到網頁操作）；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
     "名稱換 id：pj-axi ref statuses --issue <id>（這張能轉的狀態）／pj-axi ref priorities／pj-axi ref members --issue <id>。不允許的狀態在預覽就會被擋。",

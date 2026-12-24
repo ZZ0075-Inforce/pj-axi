@@ -25,7 +25,7 @@
 | `start_date` / `due_date` | `YYYY-MM-DD` |
 | `estimated_hours` | 預估工時 |
 | `description_append` | **寫進 issue 的預設做法（概述）**：把內文附加到概述最下方，pj-axi 自動加統一小標題 `h4. ▼ YYYY-MM-DD <login>`，原文不動；送出前才讀最新概述、寫完讀回核對。附加區塊標題是 h4，內文小標改用粗體或 h5，不要再用 h4 以上 |
-| `description` | 概述**整段取代**，原文會被蓋掉。**只在使用者明確說「改寫／重寫／取代概述」時才用**；先 `pj-axi issue get <id> --full` 取回全文、在上面改好再整段送。不支援清空（空白會被擋下）。與 `description_append` 不能同時給 |
+| `description` | 概述**整段取代**，原文會被蓋掉。**只在使用者明確說「改寫／重寫／取代概述」時才用**；先 `pj-axi issue get <id> --full` 取回全文、在上面改好再整段送。與 `description_append` 不能同時給 |
 
 例外：`[PG]上線 checklist` 的進度回填（勾選、補 hash 表）、需求單「DBA上線」issue 寫入 DML，用 `description` 整段取代，做法見 `template-release-checklist.md`。
 
@@ -34,6 +34,8 @@
 附加到概述的區塊標題是 h4（`h4. ▼ …`），內文小標改用粗體（`*小標*`）或 h5，不要用 h4 以上，以免跟統一標題混在一起。
 
 每筆 target **至少要有一個**可改欄位，否則指令直接報錯。
+
+**pj-axi 不能清空任何欄位**（空字串或 `null` 直接報錯）。使用者要拿掉截止日、指派之類時，告訴他們到網頁操作；不改的欄位整個不寫進 plan。
 
 ### 修完要交還時：先看 tracker
 
@@ -75,7 +77,7 @@ pj-axi ref members --issue 210461
 
 > **狀態要從 `ref statuses --issue <id>` 挑。** 不帶 `--issue` 的是全域清單，裡面的狀態不一定能轉——實際允許的轉換由 workflow（role × tracker × 目前狀態）決定。而且 LawPJ 對不允許的狀態常常**回成功但不改**（同一次送的 notes 照寫），所以預覽階段就會擋下不在允許清單的狀態（`error.code: invalid_input`，`hint` 列出可轉的）。被擋或送出被拒就**原樣回報並問使用者**，不要自行換一個狀態重試——那會把 issue 改成使用者沒要求的狀態。
 >
-> 允許清單查不到時預覽不擋，`--apply` 的讀回比對仍會把沒生效的欄位列進 `notApplied`（見 U4）。
+> 允許清單端點不開放（401／403／404）或回空清單時預覽不擋，`--apply` 的讀回比對仍會把沒生效的欄位列進 `notApplied`（見 U4）。查詢出錯（5xx、非 JSON）時預覽直接失敗：原樣回報、稍後再跑，**不要**為了通過而拿掉 `status_id` 只送討論。
 
 指派對象要從 `ref members --issue <id>` 挑：它列的是這張 issue **真正可指派**的人（比專案成員少——有些角色不能被指派），還有可指派的**群組**（`groups` 表）。不在清單裡的，預覽階段就會擋下並提示（送出去會是看不出原因的 422）。
 

@@ -248,6 +248,9 @@ describe("分兩段寫入與讀回時斷線", () => {
   const ganttRoutes: Record<string, Route> = {
     "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
     "GET /easy_gantt_resources/data.json": { body: { easy_resource_data: { issues: [ganttIssue(50)] } } },
+    // 起訖寫入後的讀回
+    "GET /issues/50.json": { body: { issue: { ...issue(50, "甲").issue, start_date: "2026-12-22", due_date: "2026-12-22" } } },
+    "GET /issues/51.json": { body: { issue: { ...issue(51, "乙").issue, start_date: "2026-12-22", due_date: "2026-12-22" } } },
   };
   const ganttSet = (...ids: number[]) => [
     "gantt",

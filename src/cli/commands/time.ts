@@ -33,6 +33,7 @@ import {
   isUnknownOutcome,
   HELD_BACK,
   UNKNOWN_WAIT,
+  needsCheck,
   type CellEdit,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
@@ -292,6 +293,7 @@ export const ganttSet: Command = {
   notes: [
     'plan：{"from":"2026-09-24","to":"2026-10-07","cells":[{"issue":214808,"date":"2026-09-24","hours":2}]}',
     "改過的格子一律寫成手動調整分配；有編輯的 issue 起訖兩端貼齊窗內第一個／最後一個有排時數的工作日。",
+    "--apply 改完起訖會讀回核對：不符或讀不到的那張標 ok: false、分配不寫。分配本身不讀回。",
   ],
   async run(ctx, v) {
     const planPath = str(v.plan);
@@ -339,7 +341,7 @@ export const ganttSet: Command = {
     }
     const check = [`先讀回現況確認哪些已寫入：pj-axi gantt get --from ${p.from} --to ${p.to}`];
     const r = await withHelp(applyPlan(c.client, { issues, edits, window, userId: me.id }), check, diff.dates.length > 0);
-    const unknown = r.dateResults.some((d) => isUnknownOutcome(d.error));
+    const unknown = r.dateResults.some((d) => needsCheck(d.error));
     const applied: Record<string, unknown> = {
       mode: "applied",
       ...out,

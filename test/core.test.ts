@@ -30,7 +30,7 @@ import {
   validateUpdatePlan,
   workdays,
 } from "../src/core/index.ts";
-import { fakeFetch } from "./fake-fetch.ts";
+import { createdIssue, fakeFetch } from "./fake-fetch.ts";
 
 describe("issues", () => {
   it("journals 依 created_on 排成正序（原始 API 不是）", async () => {
@@ -145,7 +145,7 @@ describe("tree（建立 issue）", () => {
       "POST /issues.json": (call) => {
         const body = JSON.parse(String(call.init.body)) as { issue: { subject: string } };
         if (body.issue.subject === "壞") return { status: 422, body: { errors: ["不行"] } };
-        return { status: 201, body: { issue: { id: next++ } } };
+        return createdIssue(call, next++);
       },
     });
     const plan = validateCreatePlan({
