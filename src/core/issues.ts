@@ -192,6 +192,8 @@ export type IssueFilter = {
   /** `"me"` 或 user id。 */
   assignedTo?: "me" | number;
   projectId?: number;
+  /** 這個專案與底下所有子專案。專案本身不能讀（`projectId` 回 403）時也能用。 */
+  mainProjectId?: number;
   /** open＝未結案（預設）、closed、all，或狀態 id。 */
   status?: "open" | "closed" | "all" | number;
   queryId?: number;
@@ -206,10 +208,28 @@ export type IssueFilter = {
   author?: "me" | number;
   /** 建立時間 ≥ 此日（`YYYY-MM-DD`，依使用者時區）。 */
   createdSince?: string;
+  /** 標題包含這段文字（不分大小寫）。和 `descriptionContains` 並用是「而且」；要「或」用 `listIssuesByKeyword`。 */
+  subjectContains?: string;
+  /** 概述包含這段文字（不分大小寫）。 */
+  descriptionContains?: string;
   /** 例：`updated_on:desc`。 */
   sort?: string;
   limit?: number;
 };
+
+/**
+ * 「包含」篩選的值。LawPJ 把 `%`、`_`、`\` 當 SQL LIKE 的特殊字元，要跳脫；空字串會變成沒有篩選，
+ * `|` 之後的字會被靜默丟掉，這兩種都沒有寫法可以繞過，直接拒絕。
+ */
+function containsValue(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const t = text.trim();
+  if (!t) throw new LawpjError("invalid_input", "關鍵字不可空白");
+  if (t.includes("|")) {
+    throw new LawpjError("invalid_input", `關鍵字不可含 |：${t}`, { hint: "LawPJ 只會查 | 前面那段；要查多個關鍵字就分次查。" });
+  }
+  return `~${t.replace(/[\\%_]/g, "\\$&")}`;
+}
 
 export function issueFilterQuery(f: IssueFilter): Query {
   const status =
@@ -226,6 +246,7 @@ export function issueFilterQuery(f: IssueFilter): Query {
   return {
     assigned_to_id: f.assignedTo,
     project_id: f.projectId,
+    main_project: f.mainProjectId,
     status_id: f.queryId !== undefined && f.status === undefined ? undefined : status,
     query_id: f.queryId,
     tracker_id: f.trackerId,
@@ -235,6 +256,8 @@ export function issueFilterQuery(f: IssueFilter): Query {
     updated_by: f.updatedBy,
     author_id: f.author,
     created_on: f.createdSince ? `>=${f.createdSince}` : undefined,
+    subject: containsValue(f.subjectContains),
+    description: containsValue(f.descriptionContains),
     sort: f.sort,
   };
 }
@@ -247,6 +270,28 @@ export async function listIssues(
     max: filter.limit ?? 100,
   });
   return { issues: items.map((r) => normalizeIssue(r, client.baseUrl)), totalCount };
+}
+
+/**
+ * 標題**或**概述含關鍵字的 issue，最近更新的在前。LawPJ 的篩選只能「而且」，所以標題、概述各查一次再合併；
+ * 總數＝兩邊相加減掉兩邊都有的（第三個請求），不必抓完全部。
+ */
+export async function listIssuesByKeyword(
+  client: Client,
+  keyword: string,
+  filter: Omit<IssueFilter, "subjectContains" | "descriptionContains" | "sort"> = {},
+): Promise<{ issues: Issue[]; totalCount: number }> {
+  const limit = filter.limit ?? 100;
+  const base = { ...filter, limit, sort: "updated_on:desc" };
+  const both = issueFilterQuery({ ...base, subjectContains: keyword, descriptionContains: keyword });
+  const [bySubject, byDescription, inBoth] = await Promise.all([
+    listIssues(client, { ...base, subjectContains: keyword }),
+    listIssues(client, { ...base, descriptionContains: keyword }),
+    client.get<{ total_count?: number }>("/issues.json", { ...both, limit: 1 }),
+  ]);
+  const byId = new Map([...bySubject.issues, ...byDescription.issues].map((i) => [i.id, i]));
+  const issues = [...byId.values()].sort((a, b) => (b.updatedOn ?? "").localeCompare(a.updatedOn ?? "")).slice(0, limit);
+  return { issues, totalCount: bySubject.totalCount + byDescription.totalCount - (inBoth.total_count ?? 0) };
 }
 
 /** 一批 issue 的標題（含已結案），每 100 張一個請求。看不到或不存在的 id 不在結果裡。 */

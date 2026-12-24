@@ -133,6 +133,108 @@ describe("cli", () => {
     expect(calls).toHaveLength(0);
   });
 
+  // LawPJ 對不認得的篩選名靜默忽略、回全部，所以參數名稱與寫法要逐字驗
+  const row = (id: number, updated: string) => ({
+    id,
+    subject: `示範單 ${id}`,
+    project: { id: 90002, name: "示範子專案" },
+    tracker: { id: 5, name: "任務" },
+    status: { id: 1, name: "新建立" },
+    updated_on: updated,
+  });
+  const A = row(1, "2026-01-01T00:00:00Z");
+  const B = row(2, "2026-01-03T00:00:00Z");
+  const C = row(3, "2026-01-02T00:00:00Z");
+  const keywordRoute: Route = ({ query }) => {
+    const hits = query.has("subject") && query.has("description") ? [B] : query.has("subject") ? [B, A] : [B, C];
+    return { body: { issues: hits, total_count: hits.length } };
+  };
+
+  it("issue list --main-project 送 main_project，不送 project_id", async () => {
+    const { factory, calls } = ctxWith({ "GET /issues.json": { body: { issues: [A], total_count: 1 } } });
+    const cap = capture();
+    const code = await main(["issue", "list", "--main-project", "90001", "--anyone", "--status", "all"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    const q = calls[0]!.query;
+    expect(q.get("main_project")).toBe("90001");
+    expect(q.get("status_id")).toBe("*");
+    expect(q.has("project_id")).toBe(false);
+    expect(q.has("assigned_to_id")).toBe(false);
+    expect(cap.get()).not.toContain("只列");
+  });
+
+  it("issue list --keyword 合併標題與概述的結果：去重、最近更新在前、總數不重複計", async () => {
+    const { factory, calls } = ctxWith({ "GET /issues.json": keywordRoute });
+    const cap = capture();
+    const code = await main(["issue", "list", "--main-project", "90001", "--keyword", " 示範 ", "--anyone", "--status", "all"], factory);
+    cap.restore();
+    expect(code).toBe(0);
+    expect(calls.map((c) => [c.query.get("subject"), c.query.get("description")])).toEqual([
+      ["~示範", null],
+      [null, "~示範"],
+      ["~示範", "~示範"],
+    ]);
+    expect(calls.every((c) => c.query.get("main_project") === "90001" && c.query.get("status_id") === "*")).toBe(true);
+    const out = cap.get();
+    expect(out).toContain("totalCount: 3");
+    expect(out).toContain("shown: 3");
+    const at = [2, 3, 1].map((id) => out.indexOf(`示範單 ${id}`));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((x, y) => x - y));
+  });
+
+  it("issue list --keyword 的 --limit 套在合併後的結果，總數不受影響", async () => {
+    const { factory } = ctxWith({ "GET /issues.json": keywordRoute });
+    const cap = capture();
+    await main(["issue", "list", "--keyword", "示範", "--anyone", "--status", "all", "--limit", "2"], factory);
+    cap.restore();
+    expect(cap.get()).toContain("totalCount: 3");
+    expect(cap.get()).toContain("shown: 2");
+    expect(cap.get()).not.toContain("示範單 1");
+    expect(cap.get()).toContain("加 --limit 3");
+  });
+
+  it("issue list --keyword 跳脫 LIKE 的特殊字元", async () => {
+    const { factory, calls } = ctxWith({ "GET /issues.json": keywordRoute });
+    const cap = capture();
+    await main(["issue", "list", "--keyword", "PKG_A 5% D:\\x"], factory);
+    cap.restore();
+    expect(calls[0]!.query.get("subject")).toBe("~PKG\\_A 5\\% D:\\\\x");
+  });
+
+  it("issue list --keyword 空白或含 | → 不送出（LawPJ 會當成沒篩選／只查前半段）", async () => {
+    for (const keyword of ["", "  ", "甲|乙"]) {
+      const { factory, calls } = ctxWith({ "GET /issues.json": keywordRoute });
+      const cap = capture();
+      const code = await main(["issue", "list", "--keyword", keyword], factory);
+      cap.restore();
+      expect(code).toBe(1);
+      expect(cap.get()).toContain("invalid_input");
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("issue list --keyword 沒加 --anyone／--status all 時提醒範圍", async () => {
+    const { factory } = ctxWith({ "GET /issues.json": keywordRoute });
+    const cap = capture();
+    await main(["issue", "list", "--keyword", "示範"], factory);
+    cap.restore();
+    expect(cap.get()).toContain("加 --anyone");
+    expect(cap.get()).toContain("加 --status all");
+  });
+
+  it("issue list --query 不能和 --main-project、--keyword 並用", async () => {
+    const { factory, calls } = ctxWith({});
+    const cap = capture();
+    const code = await main(["issue", "list", "--query", "832", "--main-project", "90001", "--keyword", "示範"], factory);
+    cap.restore();
+    expect(code).toBe(2);
+    expect(cap.get()).toContain("--main-project、--keyword");
+    expect(calls).toHaveLength(0);
+  });
+
   it("ref statuses --issue 列這張 issue 允許的狀態並標 isClosed", async () => {
     const { factory } = ctxWith({
       "GET /easy_autocompletes/allowed_issue_statuses.json": { body: [{ text: "新建立", value: 1 }, { text: "已撤銷", value: 10 }] },
