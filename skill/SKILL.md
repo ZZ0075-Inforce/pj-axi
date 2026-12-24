@@ -37,7 +37,8 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 - 錯誤也寫在 stdout 的 `error:` 區塊（`code`／`message`／`hint`），exit code 1；用法錯 exit 2。照 `hint` 處理。
 - 還沒包成指令的端點：唯讀的 `pj-axi api get <path> [--query k=v]...`（只能 GET；Git Bash 下 path 別加開頭的 `/`）。能讀什麼、哪些 403／401，記在 pj-axi 的 `docs/api-notes.md`。常用到的端點回 pj-axi 包成正式指令，不要長期靠 `api get`。
 - 需要 `LAWPJ_API_KEY` 環境變數（40 字元）。`error.code: no_api_key`／`unauthorized` 時照 `hint` 請使用者設定。
-- **中文與換行一律走檔案**（plan JSON、`--notes-file` 寫到 scratchpad），不要塞進命令列。
+- **中文與換行一律走檔案**（plan JSON、`--notes-file` 寫到 scratchpad），不要塞進命令列。含雙引號的討論文字也走 `--notes-file`：Windows PowerShell 5.1 會吃掉 `--notes` 文字裡的雙引號。
+- **這些檔案一律存成 UTF-8**，否則回 `invalid_input`。Windows PowerShell 5.1 用 `Set-Content -Encoding utf8`（不加 `-Encoding` 的 `Set-Content`、`>` 與 `Out-File` 存的都不是 UTF-8）；讀既有的 UTF-8 檔也要 `Get-Content -Encoding utf8`，讀錯後存出的亂碼 pj-axi 擋不下來。
 - **PowerShell 一律用檔案傳 plan**，不要用管線接 `--plan -`：中文會在途中變成問號。要在 PowerShell 把輸出接到變數或管線，先執行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`。
 
 ## 登工時
