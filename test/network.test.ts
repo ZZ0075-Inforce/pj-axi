@@ -38,6 +38,9 @@ async function run(argv: string[], fetch: FetchLike, env: Record<string, string>
 
 const routes = (r: Record<string, Route>) => fakeFetch(r).fetch;
 
+/** 只看結尾的 help[]：批次的進度行也寫著查詢指令，比對整段輸出分不出 help 有沒有給。 */
+const helpOf = (out: string) => (out.includes("\nhelp[") ? out.slice(out.indexOf("\nhelp[")) : "");
+
 function file(name: string, content: unknown): string {
   const path = join(mkdtempSync(join(tmpdir(), "pj-axi-net-")), name);
   writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
@@ -146,7 +149,7 @@ describe("寫入送出後才斷線：結果不明", () => {
     expect(code).toBe(1);
     expect(out).toContain("POST /issues.json 結果不明，可能已寫入：連線中斷（other side closed）");
     expect(out).toContain("父節點結果不明，略過");
-    expect(out).toContain("pj-axi issue list --parent 50 --anyone --status all");
+    expect(helpOf(out)).toContain("pj-axi issue list --parent 50 --anyone --status all");
     expect(out).not.toContain("再跑一次");
   });
 
@@ -156,7 +159,7 @@ describe("寫入送出後才斷線：結果不明", () => {
     const fetch: FetchLike = (url, init) => (init?.method === "POST" ? hang(url, init) : get(url, init));
     const { out } = await run(["issue", "create", "--plan", plan, "--apply"], fetch, { LAWPJ_TIMEOUT_MS: "50" });
     expect(out).toContain("結果不明，可能已寫入：逾時");
-    expect(out).toContain("pj-axi issue list --parent 50 --anyone --status all");
+    expect(helpOf(out)).toContain("pj-axi issue list --parent 50 --anyone --status all");
   });
 
   it("需求 4：連線被拒代表沒送出，仍是一般失敗、可以重跑", async () => {
@@ -177,7 +180,7 @@ describe("寫入送出後才斷線：結果不明", () => {
     const { code, out } = await run(["time", "create", "--plan", plan, "--apply"], fetch);
     expect(code).toBe(1);
     expect(out).toContain("結果不明，可能已寫入");
-    expect(out).toContain("pj-axi time list --date 2026-12-22");
+    expect(helpOf(out)).toContain("pj-axi time list --date 2026-12-22");
   });
 
   it("需求 4：issue update 指向變更紀錄", async () => {
@@ -344,5 +347,232 @@ describe("檔案不存在", () => {
     expect(out).toContain("找不到");
     expect(out).toContain(path);
     expect(calls).toHaveLength(0);
+  });
+});
+
+// 以下需求來自任務目標「防重複寫入」的六件事（「重複寫入 N」＝第 N 件）。
+
+const WAIT = "伺服器可能還在處理，隔幾分鐘再查一次，兩次都沒有才重送";
+
+const activities: Route = { body: { time_entry_activities: [{ id: 9, name: "開發" }] } };
+const timeRoutes = (post: Route): Record<string, Route> => ({
+  "GET /enumerations/time_entry_activities.json": activities,
+  "GET /issues/50.json": { body: issue(50, "父") },
+  "POST /time_entries.json": post,
+});
+const entriesPlan = (...dates: string[]) =>
+  file("entries.json", { entries: dates.map((spent_on) => ({ issue_id: 50, hours: 1, activity_id: 9, comments: "測試", spent_on })) });
+const created = (id: number): Route => ({
+  status: 201,
+  body: { time_entry: { id, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" }, hours: 1, spent_on: "2026-12-22" } },
+});
+
+/** 依序回應；超過就沿用最後一個。 */
+const inTurn = (...replies: Route[]): Route => {
+  let i = 0;
+  return (call) => {
+    const r = replies[Math.min(i++, replies.length - 1)]!;
+    return typeof r === "function" ? r(call) : r;
+  };
+};
+
+const writesOf = (calls: { method: string }[]) => calls.filter((c) => c.method !== "GET").length;
+
+/** 回傳第 n 次寫入送出當下已經印出的內容：此時行程被中止的話，代理只看得到這些。 */
+async function outputAtWrite(n: number, argv: string[], routeMap: Record<string, Route>): Promise<string> {
+  let out = "";
+  let seen: string | undefined;
+  let writes = 0;
+  const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+    out += String(chunk);
+    return true;
+  });
+  const base = fakeFetch(routeMap).fetch;
+  await main(argv, () =>
+    makeCtx(ENV, (url, init) => {
+      if ((init?.method ?? "GET") !== "GET" && ++writes === n) seen = out;
+      return base(url, init);
+    }),
+  );
+  spy.mockRestore();
+  return seen ?? "（沒有第 n 次寫入）";
+}
+
+describe("部分失敗：不帶人整份重跑", () => {
+  it("重複寫入 1：time create 有失敗時說明成功的已登入、只重送失敗的，查詢帶 plan 的日期", async () => {
+    const fetch = routes(timeRoutes(inTurn(created(1), { status: 422, body: { errors: ["x"] } }, created(2))));
+    const { code, out } = await run(["time", "create", "--plan", entriesPlan("2026-12-22", "2026-12-22", "2026-12-21"), "--apply"], fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("成功的 2 筆已經登入");
+    expect(out).toContain("只重送失敗的");
+    expect(out).toContain("整份 plan 重跑會重複登工時");
+    expect(helpOf(out)).toContain("pj-axi time list --date 2026-12-22");
+    expect(helpOf(out)).toContain("pj-axi time list --date 2026-12-21");
+    expect(out).not.toContain("--date today");
+  });
+
+  it("重複寫入 1：time create 全部成功時查詢也帶 plan 的日期", async () => {
+    const { out } = await run(["time", "create", "--plan", entriesPlan("2026-12-21"), "--apply"], routes(timeRoutes(created(1))));
+    expect(helpOf(out)).toContain("pj-axi time list --date 2026-12-21");
+    expect(out).not.toContain("--date today");
+  });
+});
+
+describe("逾時：伺服器可能還在處理", () => {
+  it("重複寫入 2：單筆寫入逾時的 hint 要人隔幾分鐘再查", async () => {
+    const get = routes({
+      "GET /time_entries/8.json": {
+        body: { time_entry: { id: 8, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" }, hours: 1, spent_on: "2026-12-21" } },
+      },
+    });
+    const fetch: FetchLike = (url, init) => (init?.method === "DELETE" ? hang(url, init) : get(url, init));
+    const { out } = await run(["time", "delete", "8", "--apply"], fetch, { LAWPJ_TIMEOUT_MS: "50" });
+    expect(out).toContain(WAIT);
+  });
+
+  it.each([
+    ["time create", () => ["time", "create", "--plan", entriesPlan("2026-12-22"), "--apply"], () => timeRoutes(dropped)],
+    [
+      "issue create",
+      () => ["issue", "create", "--plan", file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子" }] }), "--apply"],
+      () => ({ ...createRoutes, "POST /issues.json": dropped }),
+    ],
+    ["issue update", () => ["issue", "update", "--plan", twoNotes(), "--apply"], () => updateRoutes(dropped)],
+  ] as const)("重複寫入 2：%s 結果不明的 help[] 要人隔幾分鐘再查", async (_name, argv, map) => {
+    const { out } = await run(argv(), routes(map()));
+    expect(helpOf(out)).toContain(WAIT);
+  });
+});
+
+describe("500 與不合預期的 2xx：結果不明", () => {
+  const replies: [string, Route][] = [
+    ["HTTP 500", { status: 500 }],
+    ["201 沒有內容", { status: 201 }],
+    ["201 沒有 id", { status: 201, body: { issue: {}, time_entry: {} } }],
+    ["200 HTML", { text: "<!DOCTYPE html><html></html>" }],
+  ];
+
+  it.each(replies)("重複寫入 3：time create 收到 %s 要人先查", async (_name, reply) => {
+    const { out } = await run(["time", "create", "--plan", entriesPlan("2026-12-22"), "--apply"], routes(timeRoutes(reply)));
+    expect(out).toContain("POST /time_entries.json 結果不明，可能已寫入");
+    expect(helpOf(out)).toContain("先查當天工時：pj-axi time list --date 2026-12-22");
+  });
+
+  it.each(replies)("重複寫入 3：issue create 收到 %s 不叫人重跑", async (_name, reply) => {
+    const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子" }] });
+    const { out } = await run(["issue", "create", "--plan", plan, "--apply"], routes({ ...createRoutes, "POST /issues.json": reply }));
+    expect(out).toContain("POST /issues.json 結果不明，可能已寫入");
+    expect(helpOf(out)).toContain("pj-axi issue list --parent 50 --anyone --status all");
+    expect(out).not.toContain("再跑一次");
+  });
+
+  it.each([422, 503])("重複寫入 3：HTTP %i 仍是失敗", async (status) => {
+    const { out } = await run(["time", "create", "--plan", entriesPlan("2026-12-22"), "--apply"], routes(timeRoutes({ status })));
+    expect(out).toContain("POST /time_entries.json 失敗");
+    expect(out).not.toContain("結果不明");
+  });
+});
+
+const updateRoutes = (put: Route): Record<string, Route> => ({
+  "GET /issues/50.json": { body: issue(50, "父") },
+  "GET /issues/51.json": { body: issue(51, "子") },
+  "GET /issue_statuses.json": statuses,
+  "PUT /issues/50.json": put,
+  "PUT /issues/51.json": put,
+});
+const twoNotes = () => file("plan.json", { targets: [{ key: 50, notes: "a" }, { key: 51, notes: "b" }] });
+
+const resolveRoutes = (put: Route): Record<string, Route> => ({
+  "GET /issue_statuses.json": { body: { issue_statuses: [{ id: 1, name: "新建立" }, { id: 3, name: "已解決" }] } },
+  "GET /issues.json": { body: { issues: [issue(50, "父").issue, issue(51, "子").issue], total_count: 2 } },
+  "PUT /issues/50.json": put,
+  "PUT /issues/51.json": put,
+});
+
+const twoRoots = () => file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "甲" }, { subject: "乙" }] });
+
+describe("第一筆結果不明就停下", () => {
+  it("重複寫入 4：time create 其餘標成未送出", async () => {
+    const { fetch, calls } = fakeFetch(timeRoutes({ status: 500 }));
+    const { out } = await run(["time", "create", "--plan", entriesPlan("2026-12-22", "2026-12-23"), "--apply"], fetch);
+    expect(writesOf(calls)).toBe(1);
+    expect(out).toContain("前面有一筆結果不明，未送出");
+  });
+
+  it("重複寫入 4：issue create 子節點結果不明後，同層與上層的其餘節點都不送", async () => {
+    const plan = file("plan.json", {
+      mode: "issue",
+      key: 50,
+      tree: [{ subject: "父一", children: [{ subject: "子一" }, { subject: "子二" }] }, { subject: "父二" }],
+    });
+    const { fetch, calls } = fakeFetch({ ...createRoutes, "POST /issues.json": inTurn({ status: 201, body: { issue: { id: 90 } } }, { status: 500 }) });
+    const { out } = await run(["issue", "create", "--plan", plan, "--apply"], fetch);
+    expect(writesOf(calls)).toBe(2);
+    expect(out).toContain("前面有一筆結果不明，未送出");
+    expect(out).toContain("total: 4");
+    expect(helpOf(out)).toContain("pj-axi issue list --parent 90 --anyone --status all");
+  });
+
+  it.each([
+    ["issue update", () => ["issue", "update", "--plan", twoNotes(), "--apply"], updateRoutes],
+    ["issue resolve", () => ["issue", "resolve", "7", "--apply"], resolveRoutes],
+  ] as const)("重複寫入 4：%s 其餘標成未送出", async (_name, argv, map) => {
+    const { fetch, calls } = fakeFetch(map({ status: 500 }));
+    const { out } = await run(argv(), fetch);
+    expect(writesOf(calls)).toBe(1);
+    expect(out).toContain("前面有一筆結果不明，未送出");
+  });
+
+  it.each([
+    ["time create", () => ["time", "create", "--plan", entriesPlan("2026-12-22", "2026-12-22"), "--apply"], () => timeRoutes(created(1))],
+    [
+      "issue create",
+      () => ["issue", "create", "--plan", twoRoots(), "--apply"],
+      () => ({ ...createRoutes, "POST /issues.json": { status: 201, body: { issue: { id: 1 } } } }),
+    ],
+    ["issue update", () => ["issue", "update", "--plan", twoNotes(), "--apply"], () => updateRoutes({})],
+    ["issue resolve", () => ["issue", "resolve", "7", "--apply"], () => resolveRoutes({})],
+  ] as const)("重複寫入 4：%s 做完一筆就印，中途被中止也看得到", async (_name, argv, map) => {
+    const seen = await outputAtWrite(2, argv(), map());
+    expect(seen).toContain("送出 1/2");
+    expect(seen).toContain("結果 1/2：");
+    expect(seen).toContain("送出 2/2");
+    expect(seen).not.toContain("結果 2/2");
+  });
+});
+
+describe("已寫入的部分要講清楚", () => {
+  it("重複寫入 5：description_append 已寫入而其他欄位沒生效，提醒重送時拿掉", async () => {
+    let description = "原文";
+    const fetch = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+      "GET /issue_statuses.json": statuses,
+      "GET /issues/50.json": () => ({ body: { issue: { ...issue(50, "父").issue, description } } }),
+      "PUT /issues/50.json": (call) => {
+        description = (JSON.parse(String(call.init.body)) as { issue: { description: string } }).issue.description;
+        return {};
+      },
+    });
+    const plan = file("plan.json", { targets: [{ key: 50, description_append: "原因", due_date: "2026-12-31" }] });
+    const { out } = await run(["issue", "update", "--plan", plan, "--apply"], fetch);
+    expect(out).toContain("description_append 已寫入，重送時要拿掉它");
+  });
+
+  it("重複寫入 6：upload --to description 讀回不符要說已送出，並給 CLI 查得到的方法", async () => {
+    let written = false;
+    const fetch = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+      "GET /issues/50.json": () => ({ body: { issue: { ...issue(50, "父").issue, description: written ? "別人改過" : "原文" } } }),
+      "POST /uploads.json": { status: 201, body: { upload: { token: "t" } } },
+      "PUT /issues/50.json": () => {
+        written = true;
+        return {};
+      },
+    });
+    const { code, out } = await run(["upload", "50", file("a.txt", "a"), "--to", "description", "--apply"], fetch);
+    expect(code).toBe(1);
+    expect(out).toContain("附件與概述已送出");
+    expect(out).toContain("pj-axi issue get 50 --journals --details --attachments --full");
+    expect(out).not.toContain("details.original");
   });
 });

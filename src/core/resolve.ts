@@ -17,7 +17,7 @@ import { type Client, LawpjError } from "./client.ts";
 import { type Issue, listIssues, type Named } from "./issues.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { type Assignable, listAllowedStatuses, listAssignable, listStatuses, type Status } from "./ref.ts";
-import { applyUpdates, type UpdateFields, type UpdateResult } from "./update.ts";
+import { applyUpdates, type UpdateFields, type UpdateProgress, type UpdateResult } from "./update.ts";
 
 export const RESOLVED_STATUS_NAME = "已解決";
 
@@ -216,13 +216,13 @@ export async function previewResolve(client: Client, projectId: number): Promise
 }
 
 /**
- * 送出批次修改：先排成子單在前，再交給 `applyUpdates`（逐筆 PUT＋讀回，單筆失敗續跑）。
+ * 送出批次修改：先排成子單在前，再交給 `applyUpdates`（逐筆 PUT＋讀回，單筆失敗續跑，結果不明就停下）。
  * `notes` 選填——討論收不回，只有使用者明確要求才帶。
  */
 export async function applyBatch(
   client: Client,
   rows: { id: number; parentId?: number; fields: BatchFields }[],
-  opts: { notes?: string } = {},
+  opts: { notes?: string } & UpdateProgress = {},
 ): Promise<{ results: UpdateResult[]; summary: { ok: number; fail: number; total: number } }> {
   if (rows.length === 0) throw new LawpjError("invalid_input", "沒有選任何 issue");
   const empty = rows.find((r) => r.fields.status_id === undefined && r.fields.assigned_to_id === undefined);
@@ -231,6 +231,7 @@ export async function applyBatch(
   return applyUpdates(
     client,
     orderChildrenFirst(rows).map((r) => ({ key: r.id, fields: { ...r.fields, ...(notes ? { notes } : {}) } })),
+    opts,
   );
 }
 
@@ -239,7 +240,7 @@ export async function applyResolve(
   client: Client,
   issues: { id: number; parentId?: number }[],
   statusId: number,
-  opts: { notes?: string } = {},
+  opts: { notes?: string } & UpdateProgress = {},
 ): Promise<{ results: UpdateResult[]; summary: { ok: number; fail: number; total: number } }> {
   return applyBatch(client, issues.map((i) => ({ id: i.id, parentId: i.parentId, fields: { status_id: statusId } })), opts);
 }

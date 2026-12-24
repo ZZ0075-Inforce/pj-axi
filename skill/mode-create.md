@@ -54,12 +54,13 @@ pj-axi issue create --plan "<plan.json>"
 pj-axi issue create --plan "<plan.json>" --apply
 ```
 
-深度優先建立、自動串 `parent_issue_id`、逐筆失敗續跑，回傳 `results`（每筆 `ok`／`id`／`url`／`error`；父失敗的子節點不會建）與 `summary {ok, fail, total}`。據此回報：
+深度優先建立、自動串 `parent_issue_id`、逐筆失敗續跑（遇到 `結果不明` 就停下），回傳 `results`（每筆 `ok`／`id`／`url`／`error`；父失敗的子節點不會建）與 `summary {ok, fail, total}`。據此回報：
 
 - 依層級列出每筆 `#id subject`＋連結
 - 失敗筆標出 `error`；因父失敗而沒建的子節點一併點出
 - 有失敗時：只把失敗的子樹重組成新 plan 再跑一次（**成功的不要重建**）
-- `error` 含 `結果不明，可能已寫入` 的筆**不算確定失敗**：先照 `help[]` 列父單／需求單底下的 issue，確認沒建出來才可納入新 plan（建出來了就只補它底下的子樹，`key` 用它的 id）
+- `error` 含 `結果不明，可能已寫入` 的筆**不算確定失敗**（伺服器回 500、或回成功卻沒有 issue id 也算）：先照 `help[]` 列父單／需求單底下的 issue；伺服器可能還在處理，隔幾分鐘再查一次，兩次都沒有才可納入新 plan（建出來了就只補它底下的子樹，`key` 用它的 id）
+- `前面有一筆結果不明，未送出` 的筆沒有送到伺服器：不明那筆查清楚後，和其他沒建出來的一起重組成新 plan
 
 **完成準則**：`summary.total` 等於 plan 節點數，且每筆都被歸到成功或失敗，無遺漏。
 
