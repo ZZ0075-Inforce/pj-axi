@@ -34,7 +34,7 @@ import {
   needPositional,
   str,
 } from "../command.ts";
-import { readInput, readJson } from "../context.ts";
+import { readJson, readText } from "../context.ts";
 import { compact, print, truncate, UsageError } from "../output.ts";
 
 const LIST_EXTRA_FIELDS = ["tracker", "assignee", "start", "due", "estimated", "spent", "updated", "parent", "url"];
@@ -398,7 +398,7 @@ export const issueResolve: Command = {
         }),
     );
     const notesFile = str(v["notes-file"]);
-    const notes = notesFile ? readInput(notesFile, " --notes-file 指定的檔案").toString("utf8").trim() : undefined;
+    const notes = notesFile ? readText(notesFile, " --notes-file 指定的檔案").trim() : undefined;
     const c = ctx();
     const project = /^\d+$/.test(arg) ? { id: Number(arg), name: "" } : await resolveProject(c.client, arg);
     const preview = await previewResolve(c.client, project.id);

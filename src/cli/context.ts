@@ -74,9 +74,33 @@ export function readInput(path: string, what: string): Buffer {
   }
 }
 
+/**
+ * 讀使用者給的文字檔。寫進 LawPJ 收不回，所以不是 UTF-8 就拒絕，不能用替代字元湊合。
+ * BOM 由 TextDecoder 拿掉。
+ */
+export function readText(path: string, what: string): string {
+  const bytes = readInput(path, what);
+  // 沒有 BOM 的 UTF-16 英數字是合法的 UTF-8，只有 NUL 認得出來；帶 BOM 的 UTF-16 解碼就會失敗
+  const text = bytes.includes(0) ? undefined : decodeUtf8(bytes);
+  if (text === undefined) {
+    throw new LawpjError("invalid_input", `${what.trim()}不是 UTF-8：${path}`, {
+      hint: "把檔案存成 UTF-8 再重跑。Windows PowerShell 5.1 用 Set-Content -Encoding utf8（不加 -Encoding 的 Set-Content、> 與 Out-File 存的都不是 UTF-8）",
+    });
+  }
+  return text;
+}
+
+function decodeUtf8(bytes: Buffer): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 /** 讀 JSON 輸入：路徑，或 `-` 讀 stdin。中文與換行一律走檔案，別塞命令列。 */
 export function readJson(pathOrDash: string): unknown {
-  const text = pathOrDash === "-" ? readFileSync(0, "utf8") : readInput(pathOrDash, " plan 檔").toString("utf8");
+  const text = pathOrDash === "-" ? readFileSync(0, "utf8") : readText(pathOrDash, " plan 檔");
   let plan: unknown;
   try {
     plan = JSON.parse(text.replace(/^﻿/, ""));
@@ -89,7 +113,7 @@ export function readJson(pathOrDash: string): unknown {
 
 /**
  * Windows PowerShell 5.1 預設用 ASCII 把管線內容傳給外部程式，中文在進到這裡之前就成了 `?`，
- * 寫進 LawPJ 又收不回。只查 stdin：檔案沒有這層轉碼，內容裡的問號是作者自己寫的。
+ * 寫進 LawPJ 又收不回。只查 stdin：檔案沒有這層管線轉碼，內容裡的問號是作者自己寫的。
  */
 function rejectLostCharacters(plan: unknown): void {
   const texts = stringValues(plan);

@@ -98,6 +98,14 @@ pj-axi time create --plan entries.json --apply    # 送出
 其他指令的 plan 格式一律看 `pj-axi <指令> --help`。
 
 - 中文與換行請寫進 plan 檔，不要塞命令列。**PowerShell 一律用檔案傳 plan**（`--plan <檔案路徑>`），不要用管線接 `--plan -`：Windows PowerShell 會在 pj-axi 收到前把中文換成問號。疑似發生時 pj-axi 回 `invalid_input`，但這個檢查抓不到所有情況（例如整份 plan 只有零星的單一中文字）。
+- plan 檔與 `--notes-file` 的文字檔要存成 UTF-8（帶不帶 BOM 都可以），否則 pj-axi 回 `invalid_input`、不送出。Windows PowerShell 5.1 不加 `-Encoding` 的 `Set-Content` 存成 Big5、`>` 與 `Out-File` 存成 UTF-16；要這樣寫：
+
+  ```
+  Set-Content -Encoding utf8 -Path note.txt -Value '已修正，麻煩重測'
+  ```
+
+  改寫既有的 UTF-8 檔時，`Get-Content` 也要加 `-Encoding utf8`：讀錯後再存出的亂碼是合法的 UTF-8，pj-axi 擋不下來。
+- 含雙引號的討論文字也要走 `--notes-file`：Windows PowerShell 5.1 會吃掉 `--notes <文字>` 裡的雙引號。
 - 要在 PowerShell 把 pj-axi 的輸出接到變數或管線（`$r = pj-axi …`、`pj-axi … | Select-String …`），先執行下面這行，否則中文是亂碼（只影響目前的視窗）：
 
   ```
@@ -144,6 +152,7 @@ pj-axi ref activities                 # 登工時一定要指定活動
 | `PUT 成功但讀回失敗` | 已經寫進去、只是沒核對到；先看該 issue，不要直接重送 |
 | `ok: false` 與 `notApplied` | 伺服器沒接受某些欄位（多半是 workflow 不允許的狀態）；先用 `ref statuses --issue <id>` 查可轉狀態 |
 | 中文變問號或亂碼，或 `--plan -` 回 `invalid_input` | 見「寫入」一節：改用 UTF-8 檔案加 `--plan <檔案路徑>`，不要用管線，也不要直接在命令列帶中文 |
+| `invalid_input`：檔案「不是 UTF-8」 | 見「寫入」一節：把 plan 檔或討論檔存成 UTF-8 再重跑 |
 | 某端點回 401／403／404 | 見 [docs/api-notes.md](docs/api-notes.md)，記錄了一般使用者權限下哪些端點可用 |
 
 ## 回報問題

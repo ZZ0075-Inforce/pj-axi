@@ -18,7 +18,7 @@ import {
   uploadManyToIssue,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, FULL_OPTION, intArg, needPositional, str } from "../command.ts";
-import { readInput } from "../context.ts";
+import { readInput, readText } from "../context.ts";
 import { compact, print, truncate, UsageError, withHelp } from "../output.ts";
 
 export const projectResolve: Command = {
@@ -192,7 +192,7 @@ export const upload: Command = {
     needPositional(pos, 1, "檔案路徑", this.usage);
     const paths = pos.slice(1);
     const notesFile = str(v["notes-file"]);
-    const notes = notesFile ? readInput(notesFile, " --notes-file 指定的檔案").toString("utf8") : str(v.notes);
+    const notes = notesFile ? readText(notesFile, " --notes-file 指定的檔案") : str(v.notes);
     const nameOpt = str(v.name);
     if (nameOpt && paths.length > 1) throw new UsageError("--name 只能搭配單一檔案", [this.usage]);
     const bytes = paths.map((p) => new Uint8Array(readInput(p, "要上傳的檔案")));
