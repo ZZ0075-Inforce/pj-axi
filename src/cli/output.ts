@@ -14,14 +14,37 @@ export function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
   return out as Partial<T>;
 }
 
+// 第一條遮 http(s) 網址 @ 前的任何東西；其他協定要有冒號（密碼）才遮，`ssh://git@host` 這種不動。
+// 字元不含括號、逗號與分號，免得把緊接在網址後面的文字也吃掉
+const USERINFO = [
+  /(https?:\/\/)[A-Za-z0-9._~%!$&*+=:@-]+@/gi,
+  /([a-z][a-z0-9+.-]*:\/\/)[A-Za-z0-9._~%!$&*+=@-]*:[A-Za-z0-9._~%!$&*+=:@-]*@/gi,
+];
+
+function maskText(text: string): string {
+  const key = (process.env.LAWPJ_API_KEY ?? "").trim();
+  // 太短的不是金鑰，整串替換只會把輸出弄花
+  const out = key.length >= 8 ? text.replaceAll(key, "***") : text;
+  return USERINFO.reduce((s, re) => s.replace(re, "$1***@"), out);
+}
+
+function mask(v: unknown): unknown {
+  if (typeof v === "string") return maskText(v);
+  if (Array.isArray(v)) return v.map(mask);
+  if (v === null || typeof v !== "object" || "toJSON" in v) return v;
+  return Object.fromEntries(
+    Object.entries(v).map(([k, x]) => [maskText(k), /^api_key$/i.test(k) && x !== undefined ? "***" : mask(x)]),
+  );
+}
+
 export function renderHelp(help: string[]): string {
   if (help.length === 0) return "";
   return `help[${help.length}]:\n${help.map((h) => `  - ${h}`).join("\n")}`;
 }
 
 export function render(data: Record<string, unknown>, help: string[] = []): string {
-  const body = encode(data);
-  const tail = renderHelp(help);
+  const body = encode(mask(data));
+  const tail = renderHelp(help.map(maskText));
   return tail ? `${body}\n${tail}` : body;
 }
 
@@ -30,7 +53,9 @@ export function print(data: Record<string, unknown>, help: string[] = []): void 
 }
 
 /** 長文字截斷並附大小提示（AXI 原則 3）。 */
-export function truncate(text: string, max: number, full: boolean): string {
+export function truncate(raw: string, max: number, full: boolean): string {
+  // 先遮再截：切在金鑰中間，輸出端就認不出來了
+  const text = maskText(raw);
   if (full || text.length <= max) return text;
   return `${text.slice(0, max)}…（已截斷，共 ${text.length} 字；加 --full 看全文）`;
 }

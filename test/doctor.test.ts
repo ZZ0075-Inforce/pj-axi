@@ -8,6 +8,12 @@ import { main } from "../src/cli/main.ts";
 import type { FetchLike } from "../src/core/index.ts";
 import { fakeFetch, type Route } from "./fake-fetch.ts";
 
+// doctor 每次都啟動 git 查 commit，機器忙時會超過測試逾時；這裡不驗 commit（bin 入口的測試另起行程驗）
+vi.mock("../src/cli/version.ts", async (original) => ({
+  ...(await original<typeof import("../src/cli/version.ts")>()),
+  commit: () => undefined,
+}));
+
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
 const me: Route = { body: { user: { id: 651, login: "tester", firstname: "測試", lastname: "帳號" } } };
@@ -109,7 +115,7 @@ describe("doctor", () => {
   it.each([
     ["http://lawpj.example", "http://lawpj.example（注意：不是 https，金鑰會以明文送到這裡）"],
     ["https://lawpj.example/", "https://lawpj.example（注意：不是預設網址，金鑰會送到這裡）"],
-    ["https://someone:secret@lawpj.example", "https://lawpj.example（注意：不是預設網址，金鑰會送到這裡）"],
+    ["https://someone:secret@lawpj.example", "LAWPJ_BASE_URL 夾帶帳號或密碼"],
   ])("網址 %s 會提醒金鑰送到哪裡", async (url, shown) => {
     const { out } = await doctor({ key: KEY, url }, fakeFetch({ "GET /users/current.json": me }).fetch);
     expect(item(out, "url")).toContain(shown);
