@@ -56,7 +56,8 @@ export async function listStatuses(client: Client): Promise<Status[]> {
  * 的 `include=allowed_statuses` 在這台不支援。實測與 workflow 一致：「任務」新建立時回 1/2/3/8/10、
  * 沒有 5（已結束）——送 5 會被靜默忽略的那個。已關閉的 issue 回空陣列。
  *
- * 端點不在時（改版、權限）回 `undefined`，呼叫端就當「不知道」、別擋。
+ * 端點不在時（改版、權限：401／403／404）回 `undefined`，呼叫端就當「不知道」、別擋。
+ * 5xx 與非 JSON 代表這次沒查到、不代表沒有端點，照常丟錯。
  */
 export async function listAllowedStatuses(client: Client, issueId: number): Promise<Named[] | undefined> {
   try {
@@ -66,7 +67,7 @@ export async function listAllowedStatuses(client: Client, issueId: number): Prom
       .filter((x) => Number.isInteger(Number(x.value)))
       .map((x) => ({ id: Number(x.value), name: String(x.text ?? "") }));
   } catch (e) {
-    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden", "http_error"].includes(e.code)) return undefined;
+    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden"].includes(e.code)) return undefined;
     throw e;
   }
 }
@@ -80,14 +81,14 @@ export type Assignable = { users: Named[]; groups: Named[] };
  * 實測範例專案成員 50 位、可指派的使用者只有 47 位（角色不可被指派的人會被 422）；另外群組也能被指派。
  * 回應外形：`[["",""], {text:"用戶：", children:[{"651":"名字"}…]}, {text:"群組：", children:[…]}]`。
  *
- * 端點不在時回 `undefined`，呼叫端退回 `listMembers`。
+ * 端點不在時（401／403／404）回 `undefined`，呼叫端退回 `listMembers`；5xx 與非 JSON 照常丟錯。
  */
 export async function listAssignable(client: Client, issueId: number): Promise<Assignable | undefined> {
   let data: unknown;
   try {
     data = await client.get<unknown>("/easy_autocompletes/assignable_users.json", { issue_id: issueId }, { setFilter: false });
   } catch (e) {
-    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden", "http_error"].includes(e.code)) return undefined;
+    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden"].includes(e.code)) return undefined;
     throw e;
   }
   if (!Array.isArray(data)) return undefined;

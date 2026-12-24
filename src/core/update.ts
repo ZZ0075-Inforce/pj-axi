@@ -60,15 +60,18 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; war
     const key = Number(String(t.key ?? "").replace("#", ""));
     if (!Number.isInteger(key) || key <= 0) throw new LawpjError("invalid_input", `target.key 要是 issue 編號：${String(t.key)}`);
     const fields: UpdateFields = {};
-    if (t.subject !== undefined && t.subject !== null) {
-      const s = String(t.subject).trim();
-      if (!s) throw new LawpjError("invalid_input", `#${key} 的 subject 是空的：不支援清空標題`);
-      fields.subject = s;
+    // 明確給了空值＝想清空；略過它再回 ok，呼叫端會以為清掉了
+    for (const k of UPDATE_FIELDS) {
+      const v = t[k];
+      if (v !== null && !(typeof v === "string" && !v.trim())) continue;
+      const label = k === "subject" ? "標題" : k === "description" ? "概述" : "";
+      throw new LawpjError("invalid_input", `#${key} 的 ${k} 是空的：不支援清空${label}欄位 ${k}；不改它就整個拿掉`);
     }
+    if (t.subject !== undefined) fields.subject = String(t.subject).trim();
     const notes = String(t.notes ?? "").trim();
     if (notes) fields.notes = notes;
     for (const k of ["status_id", "priority_id", "assigned_to_id", "done_ratio"] as const) {
-      if (t[k] === undefined || t[k] === null) continue;
+      if (t[k] === undefined) continue;
       const v = Number(t[k]);
       if (Number.isInteger(v)) fields[k] = v;
       else warnings.push(`#${key} 的 ${k} 不是整數，已略過：${String(t[k])}`);
@@ -82,24 +85,18 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; war
       if (isDate(v)) fields[k] = v;
       else warnings.push(`#${key} 的 ${k} 要 YYYY-MM-DD，已略過：${v}`);
     }
-    if (t.estimated_hours !== undefined && t.estimated_hours !== null) {
+    if (t.estimated_hours !== undefined) {
       const h = Number(t.estimated_hours);
       if (Number.isFinite(h) && h > 0) fields.estimated_hours = h;
       else warnings.push(`#${key} 的 estimated_hours 不是正數，已略過`);
     }
-    if (t.description !== undefined && t.description !== null) {
-      // 不 trim 開頭：多行 wiki 語法的縮排要保留；空白直接擋，免得手滑清光概述
-      const d = String(t.description).trimEnd();
-      if (!d.trim()) throw new LawpjError("invalid_input", `#${key} 的 description 是空的：不支援清空概述`);
-      fields.description = d;
-    }
-    if (t.description_append !== undefined && t.description_append !== null) {
-      const a = String(t.description_append).trim();
-      if (!a) throw new LawpjError("invalid_input", `#${key} 的 description_append 是空的`);
+    // 不 trim 開頭：多行 wiki 語法的縮排要保留
+    if (t.description !== undefined) fields.description = String(t.description).trimEnd();
+    if (t.description_append !== undefined) {
       if (fields.description !== undefined) {
         throw new LawpjError("invalid_input", `#${key} 不能同時給 description（整段取代）與 description_append（附加）`);
       }
-      fields.description_append = a;
+      fields.description_append = String(t.description_append).trim();
     }
     const unknown = Object.keys(t).filter((k) => k !== "key" && !(UPDATE_FIELDS as readonly string[]).includes(k));
     if (unknown.length) warnings.push(`#${key} 有不支援的欄位，已略過：${unknown.join(", ")}`);
@@ -156,7 +153,8 @@ const appendBlock = (login: string, text: string) => buildAppendBlock({ date: to
  * 指派對象不在這張 issue 的可指派清單時直接擋下——送出去會被 422，而錯誤訊息看不出原因。
  * 可指派清單（含群組）優先用 Easy 的 assignable_users；查不到才退回專案成員。
  * 狀態不在這張 issue 的允許清單裡也直接擋下——送出去會被**靜默忽略**（見檔頭）。
- * 允許清單查不到或是空的（已關閉的 issue）就不擋，交給 apply 的讀回比對。
+ * 端點不開放（401／403／404）或清單是空的（已關閉的 issue）就不擋，交給 apply 的讀回比對；
+ * 查詢本身出錯（5xx、非 JSON）則整個預覽失敗——狀態沒檢查過就送，notes 會貼出去而狀態沒變。
  */
 export async function previewUpdates(client: Client, targets: ValidUpdate[]): Promise<UpdatePreview[]> {
   const statuses = await listStatuses(client);

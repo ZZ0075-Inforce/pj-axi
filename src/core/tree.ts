@@ -4,7 +4,7 @@
 import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, unknownWriteError } from "./client.ts";
 import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
-import { currentUser, getIssue, issueUrl } from "./issues.ts";
+import { currentUser, getIssue, issueUrl, normalizeIssue } from "./issues.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
 import { findPriority, listPriorities, listTrackers } from "./ref.ts";
 
@@ -30,10 +30,27 @@ export type ValidCreatePlan = {
   warnings: string[];
 };
 
+const PLAN_KEYS = ["mode", "key", "tracker_id", "tree"];
+const NODE_KEYS = ["subject", "estimated_hours", "start_date", "due_date", "description", "assigned_to_id", "priority_id", "children"];
+
+// 擋下而不只警告：打錯的鍵（例：subtasks）少建或建錯的 issue 事後刪不掉
+function rejectUnknownKeys(where: string, obj: Record<string, unknown>, known: string[]): void {
+  const unknown = Object.keys(obj).filter((k) => !known.includes(k));
+  if (unknown.length === 0) return;
+  throw new LawpjError("invalid_input", `${where}有不認得的欄位：${unknown.join(", ")}`, {
+    hint: `可用：${known.join(", ")}${unknown.includes("tracker_id") ? "；tracker_id 只能寫在 plan 最外層，整批共用" : ""}`,
+  });
+}
+
 function validateNode(node: unknown, warnings: string[]): ValidNode {
   const n = (node ?? {}) as Record<string, unknown>;
   const subject = String(n.subject ?? "").trim();
+  // 先查鍵名：subject 打錯時，指出打錯的字比「缺少 subject」有用
+  rejectUnknownKeys(subject ? `「${subject}」` : "有節點", n, NODE_KEYS);
   if (!subject) throw new LawpjError("invalid_input", "有節點缺少 subject");
+  if (n.children !== undefined && n.children !== null && !Array.isArray(n.children)) {
+    throw new LawpjError("invalid_input", `「${subject}」的 children 要是陣列`);
+  }
   const fields: IssueFields = { subject };
   if (n.estimated_hours !== undefined && n.estimated_hours !== null && n.estimated_hours !== "") {
     const h = Number(n.estimated_hours);
@@ -70,6 +87,7 @@ const countNodes = (tree: ValidNode[]): number => tree.reduce((s, n) => s + 1 + 
 /** 驗證建立用 plan（純函式）。 */
 export function validateCreatePlan(plan: unknown): ValidCreatePlan {
   const p = (plan ?? {}) as Record<string, unknown>;
+  rejectUnknownKeys("plan ", p, PLAN_KEYS);
   const mode = p.mode;
   if (mode !== "requirement" && mode !== "issue") {
     throw new LawpjError("invalid_input", 'plan.mode 必須是 "requirement"（需求單下建頂層）或 "issue"（某 issue 下建子任務）');
@@ -186,10 +204,30 @@ export type CreateResult = {
   ok: boolean;
   id?: number;
   url?: string;
+  /** 已建立、但回應的值和送出的不同的欄位。有值時 ok 為 false，而 id 照給（issue 已經存在）。 */
+  notApplied?: string[];
   error?: string;
   skipped?: boolean;
   children?: CreateResult[];
 };
+
+/** POST 回應裡沒照送出值寫入的欄位：伺服器換掉或忽略某欄位時，照樣回建立成功。只比有送出的欄位。 */
+function ignoredOnCreate(sent: Record<string, unknown>, raw: Parameters<typeof normalizeIssue>[0], baseUrl: string): string[] {
+  const issue = normalizeIssue(raw, baseUrl);
+  const got: Record<string, unknown> = {
+    tracker_id: issue.tracker.id,
+    parent_issue_id: issue.parentId,
+    assigned_to_id: issue.assignedTo?.id,
+    start_date: issue.startDate,
+    due_date: issue.dueDate,
+    estimated_hours: issue.estimatedHours,
+  };
+  return Object.keys(got).filter((k) => {
+    if (sent[k] === undefined) return false;
+    if (k !== "estimated_hours") return got[k] !== sent[k];
+    return !(Math.abs(Number(got[k]) - Number(sent[k])) < 1e-6);
+  });
+}
 
 function skipped(tree: ValidNode[], reason: string): CreateResult[] {
   return tree.map((n) => ({
@@ -232,12 +270,17 @@ export async function applyCreatePlan(
       const r: CreateResult = { subject: node.fields.subject, ok: false };
       progress.onSend?.(node.fields.subject, parentId);
       try {
-        const res = await client.send<{ issue?: { id: number } }>("POST", "/issues.json", { issue: payload });
-        const id = res?.issue?.id;
-        if (!id) throw unknownWriteError("POST", "/issues.json", "建立後沒有拿到 issue id");
-        r.ok = true;
+        const res = await client.send<{ issue?: Parameters<typeof normalizeIssue>[0] }>("POST", "/issues.json", { issue: payload });
+        const issue = res?.issue;
+        const id = issue?.id;
+        if (!issue || !id) throw unknownWriteError("POST", "/issues.json", "建立後沒有拿到 issue id");
         r.id = id;
         r.url = issueUrl(client.baseUrl, id);
+        const notApplied = ignoredOnCreate(payload, issue, client.baseUrl);
+        if (notApplied.length) {
+          r.notApplied = notApplied;
+          r.error = `已建立 #${id}，但伺服器回應的 ${notApplied.join(", ")} 和送出的不同；不要重建`;
+        } else r.ok = true;
       } catch (e) {
         r.error = e instanceof Error ? e.message : String(e);
         held = isUnknownOutcome(r.error);
@@ -245,7 +288,8 @@ export async function applyCreatePlan(
       }
       progress.onResult?.(r);
       // 子樹在回報父節點之後才送，進度的順序才和實際寫入一致
-      if (r.ok && node.children.length) r.children = await walk(node.children, r.id);
+      // 有 id 就代表父 issue 存在（含 notApplied），子節點照建
+      if (r.id && node.children.length) r.children = await walk(node.children, r.id);
       out.push(r);
     }
     return out;
