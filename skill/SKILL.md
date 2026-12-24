@@ -57,7 +57,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 - **概述**＝issue 的說明內文（`description`）。要補內容一律以**統一小標題 `h4. ▼ YYYY-MM-DD <login>`** 附加在最下方，不動原文（見 `mode-update.md`）。區塊標題是 h4，內文小標用粗體或 h5。討論（`notes`）只在使用者明確要求回覆、留言時才用。
 - **需求單正本**＝受理檔／SRS／SA，掛在專案的文件模組、**不在 issue 上**。issue 的概述空白是常態。
 
-需求單號 → project_id：`pj-axi project resolve ITG026-040 [ITU025-042 …]`。`多筆相符`時全部列給使用者挑，不要猜。其他指令（`issue list --project`、`project docs`、`project milestones`、`hours`）也直接吃代號。
+需求單號 → project_id：`pj-axi project resolve ITG026-040 [ITU025-042 …]`。`多筆相符`時全部列給使用者挑，不要猜。出現「沒有採用」的警告時把它轉告使用者，使用者確認是那個專案才改用它的 project_id。其他指令（`issue list --project`、`project docs`、`project milestones`、`hours`）也直接吃代號。
 
 ## 範圍紀律（使用者給定清單時必讀，所有模式都適用）
 
@@ -75,7 +75,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 1. 同一個指令先不帶 `--apply` 跑一次；
 2. 把預覽**完整**呈現給使用者；
-3. 取得明確確認（「建立」「送出」之類）；
+3. 取得明確確認（「建立」「送出」之類）。`time delete` 的預覽有 `warning`（不是使用者自己的工時）時，先把登記人講清楚再問；
 4. 同一個指令加 `--apply`，照輸出回報結果。
 
 使用者要改內容就回上一步重整 plan 再預覽。**沒有使用者明確確認，絕不加 `--apply`。** 預覽被擋（`invalid_input`，例如 workflow 不允許的狀態、不可指派的人）就原樣回報並問使用者，不要自己換一個值重試。

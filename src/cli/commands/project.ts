@@ -4,12 +4,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
   downloadAttachment,
-  findProjects,
   getAttachment,
   getIssue,
+  ignoredProjectsWarning,
   isRequirementCode,
   listMilestones,
   listProjectDocuments,
+  matchProjects,
   parseIssueId,
   planUploads,
   projectHoursByIssue,
@@ -31,17 +32,20 @@ export const projectResolve: Command = {
     if (pos.length === 0) throw new UsageError("缺少需求單號", [this.usage]);
     const c = ctx();
     const rows: Record<string, unknown>[] = [];
+    const warnings: string[] = [];
     for (const code of pos) {
       if (!isRequirementCode(code)) {
         rows.push({ code, id: "", name: "", result: "格式不對（要 ITX###-###）" });
         continue;
       }
-      const found = await findProjects(c.client, code);
+      const { found, ignored } = await matchProjects(c.client, code);
+      const warning = ignoredProjectsWarning(ignored);
+      if (warning) warnings.push(warning);
       if (found.length === 0) rows.push({ code: code.toUpperCase(), id: "", name: "", result: "查無／無權限" });
       for (const p of found) rows.push({ code: p.code, id: p.id, name: p.name, result: found.length > 1 ? "多筆相符" : "ok" });
     }
     const first = rows.find((r) => r.result === "ok");
-    print({ projects: rows }, first ? [`pj-axi issue list --project ${String(first.code)}`, `pj-axi project docs ${String(first.code)}`] : []);
+    print({ projects: rows, ...(warnings.length ? { warnings } : {}) }, first ? [`pj-axi issue list --project ${String(first.code)}`, `pj-axi project docs ${String(first.code)}`] : []);
   },
 };
 
@@ -165,6 +169,7 @@ export const hours: Command = {
       noHours: r.noHours.map((x) => ({ pj: x.code, name: x.name })),
       noAccess: r.noAccess,
       ambiguous: r.ambiguous.map((a) => ({ pj: a.code, candidates: a.candidates.map((p) => `${p.id} ${p.name}`).join("；") })),
+      ...(r.warnings ? { warnings: r.warnings } : {}),
     });
   },
 };

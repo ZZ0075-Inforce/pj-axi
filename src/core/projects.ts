@@ -17,15 +17,33 @@ export function stripProjectPrefix(title: string): string {
 }
 
 /**
- * 代號 → 所有相符的專案。`/projects.json` 沒有名稱過濾且總數破百，所以走全站搜尋，
- * 只留 `type==="project"`、標題 `contains` 代號的結果（**不用 startsWith**：標題帶「專案: 」前綴）。
+ * 代號 → 搜尋到的專案，分成採用的與不採用的。`/projects.json` 沒有名稱過濾且總數破百，所以走全站搜尋。
+ * 專案名稱以代號開頭才算那張需求單：只在標題裡提到代號的是別的專案（例如「承接 ITG026-040」的二期），
+ * 正本沒權限或已封存時它會是唯一命中，採用了就會寫到錯的專案。
  */
-export async function findProjects(client: Client, code: string): Promise<ProjectRef[]> {
+export async function matchProjects(client: Client, code: string): Promise<{ found: ProjectRef[]; ignored: ProjectRef[] }> {
   const c = code.trim().toUpperCase();
   const { hits } = await search(client, c, { projectsOnly: true, limit: 25 });
-  return hits
-    .filter((h) => h.type === "project" && h.title.toUpperCase().includes(c))
-    .map((h) => ({ id: h.id, code: c, name: stripProjectPrefix(h.title), url: h.url }));
+  const found: ProjectRef[] = [];
+  const ignored: ProjectRef[] = [];
+  for (const h of hits) {
+    if (h.type !== "project" || !h.title.toUpperCase().includes(c)) continue;
+    const p = { id: h.id, code: c, name: stripProjectPrefix(h.title), url: h.url };
+    (p.name.toUpperCase().startsWith(c) ? found : ignored).push(p);
+  }
+  return { found, ignored };
+}
+
+/** 有不採用的命中時給使用者的警告；沒有就是 `undefined`。 */
+export function ignoredProjectsWarning(ignored: ProjectRef[]): string | undefined {
+  if (ignored.length === 0) return undefined;
+  const list = ignored.map((p) => `${p.name}（project_id ${p.id}）`).join("、");
+  return `標題不是以 ${ignored[0]!.code} 開頭，沒有採用：${list}`;
+}
+
+/** 代號 → 所有相符的專案（名稱以代號開頭）。 */
+export async function findProjects(client: Client, code: string): Promise<ProjectRef[]> {
+  return (await matchProjects(client, code)).found;
 }
 
 /** 代號 → 唯一的專案；查無拋 not_found（多半是無權限或已封存），多筆拋 ambiguous 並附候選。 */
@@ -33,10 +51,11 @@ export async function resolveProject(client: Client, code: string): Promise<Proj
   if (!isRequirementCode(code)) {
     throw new LawpjError("invalid_input", `需求單號格式要 ITX###-###：${code}`);
   }
-  const found = await findProjects(client, code);
+  const { found, ignored } = await matchProjects(client, code);
   if (found.length === 0) {
+    const warning = ignoredProjectsWarning(ignored);
     throw new LawpjError("not_found", `查無需求單 ${code.toUpperCase()}`, {
-      hint: "代號打錯、你沒有該專案的權限，或專案已封存。",
+      hint: `代號打錯、你沒有該專案的權限，或專案已封存。${warning ? `${warning}。確定是它才改用 project_id。` : ""}`,
     });
   }
   if (found.length > 1) {

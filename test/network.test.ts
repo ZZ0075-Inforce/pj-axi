@@ -208,6 +208,7 @@ describe("寫入送出後才斷線：結果不明", () => {
 
   it("需求 4：time delete 指向那一天的工時", async () => {
     const fetch = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
       "GET /time_entries/8.json": {
         body: { time_entry: { id: 8, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" }, hours: 1, spent_on: "2026-12-21" } },
       },

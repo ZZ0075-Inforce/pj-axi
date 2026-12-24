@@ -120,6 +120,9 @@ pj-axi time create --plan entries.json --apply    # 送出
 
 - 要補內容到 issue，預設用「概述補充段」（`description_append`）附加在概述最下方，不會蓋掉原文；`description` 是整段取代，要先取回原文再改。
 - 狀態轉換受 workflow 限制，不允許的狀態在預覽階段就會被擋；允許狀態或可指派清單查詢出錯（5xx、非 JSON）時預覽直接失敗，稍後再跑。`issue resolve` 只會把狀態改成「已解決」；撤銷、已結束請用 `issue update`。
+- `issue resolve` 只動指派給你本人的 issue；指派給群組或別人的列在 `skipped`。
+- `time delete` 的預覽列出登記人、專案與 issue 標題，不是你的工時另列 `warning`。要看某張 issue 上各筆工時是誰的：`pj-axi time list --issue <id> --anyone`。
+- 需求單號只認名稱以代號開頭的專案；只在標題裡提到代號的專案不會採用。
 
 **查代號對照**：狀態、優先級、成員、活動都用 id 指定，名稱換 id 用 `pj-axi ref`：
 
