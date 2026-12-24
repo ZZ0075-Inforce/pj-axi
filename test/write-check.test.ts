@@ -239,7 +239,8 @@ describe("允許狀態／可指派清單查詢出錯", () => {
   it("issue resolve 的候選清單：允許狀態回 503 → 失敗，不當成不知道", async () => {
     const { fetch } = fakeFetch({
       ...base,
-      "GET /issues.json": { body: { issues: [rawIssue(7)], total_count: 1 } },
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+      "GET /issues.json": { body: { issues: [rawIssue(7, { assigned_to: { id: 1, name: "U" } })], total_count: 1 } },
       "GET /easy_autocompletes/allowed_issue_statuses.json": { status: 503 },
     });
     await expect(loadBatch(createClient({ apiKey: "x", fetch }), 7)).rejects.toThrow(/allowed_issue_statuses/);
