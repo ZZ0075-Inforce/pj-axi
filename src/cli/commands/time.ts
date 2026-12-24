@@ -45,7 +45,7 @@ export const timeList: Command = {
   summary: "列我的工時（預設今天）",
   usage: "pj-axi time list [--date <日期|today>] [--from <日期> --to <日期>] [--issue <id>] [--anyone]",
   options: { date: { type: "string" }, from: { type: "string" }, to: { type: "string" }, issue: { type: "string" }, anyone: { type: "boolean" } },
-  notes: ["--issue 給了而沒給日期時，列該 issue 的全部工時（不限今天）。"],
+  notes: ["--issue 給了而沒給日期時，列該 issue 的全部工時（不限今天）。", "--anyone 列所有人的工時，多一欄 user（登記人）。"],
   async run(ctx, v) {
     const c = ctx();
     const issueId = str(v.issue) ? parseIssueId(str(v.issue)!) : undefined;
@@ -64,6 +64,7 @@ export const timeList: Command = {
       entries: entries.map((e) => ({
         id: e.id,
         date: e.spentOn,
+        ...(userId === undefined ? { user: e.user?.name ?? "" } : {}),
         issue: e.issueId ?? "",
         subject: e.issueId === undefined ? "" : (subjects.get(e.issueId) ?? ""),
         hours: e.hours,
@@ -196,17 +197,34 @@ export const timeDelete: Command = {
   summary: "刪一筆工時（預設只預覽，--apply 才刪）",
   usage: "pj-axi time delete <time_entry_id> [--apply]",
   options: { ...APPLY_OPTION },
+  notes: ["預覽與結果列出登記人、專案與 issue 標題；登記人不是你時另列 warning。"],
   async run(ctx, v, pos) {
     const id = intArg(needPositional(pos, 0, "time_entry_id", this.usage), "time_entry_id")!;
     const c = ctx();
     const t = await getTimeEntry(c.client, id);
-    const row = { id: t.id, date: t.spentOn, issue: t.issueId ?? "", hours: t.hours, activity: t.activity.name, comments: t.comments };
+    const me = await c.me();
+    const subject = t.issueId === undefined ? undefined : (await issueSubjects(c.client, [t.issueId])).get(t.issueId);
+    const row = {
+      id: t.id,
+      date: t.spentOn,
+      user: t.user?.name ?? "",
+      project: t.project.name,
+      issue: t.issueId ?? "",
+      subject: subject ?? "",
+      hours: t.hours,
+      activity: t.activity.name,
+      comments: t.comments,
+    };
+    const owner =
+      t.user?.id === me.id
+        ? {}
+        : { warning: t.user ? `這筆工時不是你的：登記人是 ${t.user.name}` : "讀不到登記人，無法確認這筆工時是你的" };
     if (!bool(v.apply)) {
-      print({ mode: "preview", delete: row }, ["確認後加 --apply 才會刪"]);
+      print({ mode: "preview", delete: row, ...owner }, ["確認後加 --apply 才會刪"]);
       return;
     }
     await withHelp(deleteTimeEntry(c.client, id), [`先查當天工時確認刪掉了沒：pj-axi time list --date ${t.spentOn}`]);
-    print({ mode: "applied", deleted: row });
+    print({ mode: "applied", deleted: row, ...owner });
   },
 };
 

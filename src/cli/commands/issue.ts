@@ -446,7 +446,7 @@ export const issueResolve: Command = {
   usage: "pj-axi issue resolve <需求單號|project_id> [--except <id,id>] [--include-bugs] [--notes-file <檔>] [--apply]",
   options: { except: { type: "string" }, "include-bugs": { type: "boolean" }, "notes-file": { type: "string" }, ...APPLY_OPTION },
   notes: [
-    "只動這張需求單裡指派給你的未結案 issue；里程碑不動（列在 skipped）。子專案的 issue 不算。",
+    "只動這張需求單裡指派給你本人的未結案 issue；里程碑、指派給群組或別人的不動（列在 skipped）。子專案的 issue 不算。",
     "workflow 不允許轉已解決的那張不送（預覽 send 欄寫原因）；臭蟲預設不送（慣例是改已修正並轉回開立人），要送加 --include-bugs。",
     "子單先送、父單後送；--apply 會讀回比對，沒生效的列 notApplied。",
     "--notes-file 會在每張都貼同一則討論（收不回）——只有使用者明確要求才帶。",
@@ -478,6 +478,7 @@ export const issueResolve: Command = {
         id: x.issue.id,
         subject: x.issue.subject,
         tracker: x.issue.tracker.name.trim(),
+        assignee: x.issue.assignedTo?.name,
         status: skip ? x.issue.status.name.trim() : `${x.issue.status.name.trim()} → ${preview.status.name.trim()}`,
         parent: x.issue.parentId,
         send: skip ? `不送：${skip}` : "送",

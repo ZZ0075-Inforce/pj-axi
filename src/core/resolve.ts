@@ -2,6 +2,8 @@
 // CLI 的 `issue resolve` 是其中一個預設：狀態固定「已解決」、不換指派。
 //
 // - 候選＝這張需求單裡指派給我的未結案 issue；**里程碑不動**（追蹤類型「里程碑」，留給 PM）。
+//   指派對象用自己的 user id 再核對一次：伺服器的 `assigned_to_id=me` 可能連所屬群組的單也回
+//   （Redmine 原生行為，這台沒確認過），不是本人的列在略過。
 // - 讀取與分類分開：`loadBatch` 一次抓齊（每張的允許狀態、可指派名單），`classifyBatch` 是純函式，
 //   使用者換目標（狀態／指派）只重算、不重抓。
 // - 每張先問 `listAllowedStatuses`：workflow 不允許轉到目標狀態的標成 blocked、不送——送了會被**靜默忽略**
@@ -14,7 +16,7 @@
 // - 送出走 `applyUpdates`（逐筆 PUT＋讀回比對，沒生效的列 notApplied）。
 
 import { type Client, LawpjError } from "./client.ts";
-import { type Issue, listIssues, type Named } from "./issues.ts";
+import { currentUser, type Issue, listIssues, type Named } from "./issues.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { type Assignable, listAllowedStatuses, listAssignable, listStatuses, type Status } from "./ref.ts";
 import { applyUpdates, type UpdateFields, type UpdateProgress, type UpdateResult } from "./update.ts";
@@ -54,7 +56,7 @@ export type BatchLoaded = {
   statuses: Status[];
   /** 非里程碑的候選，已排成子單在前（送出的順序）。 */
   issues: Issue[];
-  /** 不列為候選的（里程碑）。 */
+  /** 不列為候選的（里程碑、指派對象不是本人）。 */
   skipped: ResolveSkipped[];
   /** 每張的允許狀態；`undefined`／空陣列＝不知道，不擋。 */
   allowed: ReadonlyMap<number, Named[] | undefined>;
@@ -68,7 +70,7 @@ export type ResolvePreview = {
   status: Status;
   /** 已排成子單在前、父單在後（送出的順序）。 */
   candidates: ResolveCandidate[];
-  /** 不列為候選的（里程碑）。 */
+  /** 不列為候選的（里程碑、指派對象不是本人）。 */
   skipped: ResolveSkipped[];
 };
 
@@ -197,15 +199,22 @@ export function classifyResolve(input: {
 export async function loadBatch(client: Client, projectId: number, opts: { assignable?: boolean } = {}): Promise<BatchLoaded> {
   const statuses = await listStatuses(client);
   const inProject = (i: Issue) => i.project.id === projectId;
-  const mine = (await listIssues(client, { projectId, assignedTo: "me", status: "open", limit: MINE_LIMIT })).issues.filter(inProject);
-  if (mine.length === 0) return { statuses, issues: [], skipped: [], allowed: new Map(), othersOpenChildren: new Map() };
+  const listed = (await listIssues(client, { projectId, assignedTo: "me", status: "open", limit: MINE_LIMIT })).issues.filter(inProject);
+  const me = listed.length > 0 ? (await currentUser(client)).id : undefined;
+  const mine: Issue[] = [];
+  const notMine: ResolveSkipped[] = [];
+  for (const i of listed) {
+    if (i.assignedTo?.id === me) mine.push(i);
+    else notMine.push({ id: i.id, subject: i.subject, reason: i.assignedTo ? `指派給「${i.assignedTo.name}」，不是你本人` : "讀不到指派對象" });
+  }
+  if (mine.length === 0) return { statuses, issues: [], skipped: notMine, allowed: new Map(), othersOpenChildren: new Map() };
   const projectOpen = (await listIssues(client, { projectId, status: "open", limit: PROJECT_OPEN_LIMIT })).issues.filter(inProject);
   const split = splitBatch(mine, projectOpen);
   const allowed = new Map<number, Named[] | undefined>();
   for (const i of split.issues) allowed.set(i.id, await listAllowedStatuses(client, i.id));
   const first = split.issues[0];
   const assignable = opts.assignable !== false && first ? await listAssignable(client, first.id) : undefined;
-  return { statuses, ...split, allowed, ...(assignable ? { assignable } : {}) };
+  return { statuses, ...split, skipped: [...split.skipped, ...notMine], allowed, ...(assignable ? { assignable } : {}) };
 }
 
 /** 這張需求單裡我的未結案 → 改成「已解決」的候選（不發任何寫入）。 */

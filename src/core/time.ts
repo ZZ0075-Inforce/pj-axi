@@ -3,7 +3,7 @@
 import { type Client, fetchAllPages, LawpjError, unknownWriteError } from "./client.ts";
 import { isDate, roundHours } from "./dates.ts";
 import { issueSubjects, type Named } from "./issues.ts";
-import { type ProjectRef, findProjects } from "./projects.ts";
+import { ignoredProjectsWarning, matchProjects, type ProjectRef } from "./projects.ts";
 
 export type TimeEntry = {
   id: number;
@@ -144,6 +144,8 @@ export type HoursReport = {
   noHours: { code: string; projectId: number; name: string }[];
   noAccess: string[];
   ambiguous: { code: string; candidates: ProjectRef[] }[];
+  /** 查無的代號裡，有專案標題提到它但沒採用時的警告。 */
+  warnings?: string[];
 };
 
 /**
@@ -160,9 +162,11 @@ export async function projectHoursReport(
   for (const raw of codes) {
     const code = raw.trim().toUpperCase();
     if (!code) continue;
-    const found = await findProjects(client, code);
+    const { found, ignored } = await matchProjects(client, code);
     if (found.length === 0) {
       report.noAccess.push(code);
+      const warning = ignoredProjectsWarning(ignored);
+      if (warning) (report.warnings ??= []).push(warning);
       continue;
     }
     if (found.length > 1) {

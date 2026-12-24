@@ -307,7 +307,10 @@ export async function issueSubjects(client: Client, ids: number[]): Promise<Map<
 
 export type SearchHit ={ id: number; type: string; title: string; url: string; datetime?: string };
 
-/** 全站搜尋（`/search.json`）。`scope=projects` 在這台會被忽略，呼叫端要自己依 `type` 過濾。 */
+/**
+ * 全站搜尋（`/search.json`）。`scope=projects` 在這台會被忽略；Redmine 是用類型名的參數（`projects=1`）選類型，
+ * 這台吃不吃沒確認過，呼叫端仍要依 `type` 過濾。
+ */
 export async function search(
   client: Client,
   q: string,
@@ -317,6 +320,7 @@ export async function search(
     q,
     scope: opts.projectsOnly ? "projects" : undefined,
     issues: opts.issuesOnly ? 1 : undefined,
+    projects: opts.projectsOnly ? 1 : undefined,
     limit: opts.limit ?? 25,
   });
   const hits = (data.results ?? []).map((r) => ({

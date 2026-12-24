@@ -208,6 +208,7 @@ describe("寫入送出後才斷線：結果不明", () => {
 
   it("需求 4：time delete 指向那一天的工時", async () => {
     const fetch = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
       "GET /time_entries/8.json": {
         body: { time_entry: { id: 8, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" }, hours: 1, spent_on: "2026-12-21" } },
       },
@@ -429,6 +430,7 @@ describe("部分失敗：不帶人整份重跑", () => {
 describe("逾時：伺服器可能還在處理", () => {
   it("重複寫入 2：單筆寫入逾時的 hint 要人隔幾分鐘再查", async () => {
     const get = routes({
+      "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
       "GET /time_entries/8.json": {
         body: { time_entry: { id: 8, project: { id: 7, name: "P" }, activity: { id: 9, name: "開發" }, hours: 1, spent_on: "2026-12-21" } },
       },
@@ -492,7 +494,10 @@ const twoNotes = () => file("plan.json", { targets: [{ key: 50, notes: "a" }, { 
 
 const resolveRoutes = (put: Route): Record<string, Route> => ({
   "GET /issue_statuses.json": { body: { issue_statuses: [{ id: 1, name: "新建立" }, { id: 3, name: "已解決" }] } },
-  "GET /issues.json": { body: { issues: [issue(50, "父").issue, issue(51, "子").issue], total_count: 2 } },
+  "GET /users/current.json": { body: { user: { id: 1, login: "u" } } },
+  "GET /issues.json": {
+    body: { issues: [issue(50, "父").issue, issue(51, "子").issue].map((i) => ({ ...i, assigned_to: { id: 1, name: "U" } })), total_count: 2 },
+  },
   "PUT /issues/50.json": put,
   "PUT /issues/51.json": put,
 });

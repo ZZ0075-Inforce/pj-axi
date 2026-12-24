@@ -24,6 +24,9 @@
 - `LAWPJ_BASE_URL` 夾帳號密碼時回 `invalid_input`。
 - plan 裡有遮蔽過的網址（`://***@`）時回 `invalid_input`，不寫回 LawPJ。
 - 提示與 README 改用「編輯您的帳戶的環境變數」視窗設定金鑰，不再教 `setx`。
+- `issue resolve` 只結指派給你本人的 issue（指派給群組或別人的列在 `skipped`），預覽多一欄指派對象。
+- `time delete` 的預覽與結果加上登記人、專案與 issue 標題，不是你的工時另列 `warning`；`time list --anyone` 多一欄登記人。
+- 需求單號只認名稱以代號開頭的專案；只在標題裡提到代號的專案不採用，並警告。搜尋改為只要求專案類型。
 - 上線 checklist 範本第 16、21 行註明「有安裝 inforce plugin 才用，沒有就由發版的人自己填」，沒裝外掛的人不會看到沒人回填的指示。
 - README 依新同事的安裝順序重排（下載、金鑰、doctor、skill 連續排列），修正寫錯與互相矛盾的地方；`pj-axi doctor` 的回報提示改為先遮掉登入帳號。
 - `issue create` 的 plan 與節點出現不認得的鍵會直接報錯（以前靜默丟掉）。

@@ -48,8 +48,12 @@ const raw = (id: number, extra: Record<string, unknown> = {}) => ({
   project: { id: 7, name: "ITG025-190 P" },
   tracker: { id: 5, name: "任務" },
   status: { id: 1, name: "新建立" },
+  assigned_to: { id: 7, name: "Test User" },
   ...extra,
 });
+
+/** 目前使用者就是 `raw` 預設的指派對象。 */
+const ME: Route = { body: { user: { id: 7, login: "tester" } } };
 
 describe("orderChildrenFirst", () => {
   it("孫→子→父，不相干的維持原順序", () => {
@@ -160,6 +164,7 @@ describe("batchStatusOptions", () => {
 describe("loadBatch", () => {
   it("可指派名單只問第一張候選；assignable: false 不問", async () => {
     const routes: Record<string, Route> = {
+      "GET /users/current.json": ME,
       "GET /issue_statuses.json": STATUSES,
       "GET /issues.json": { body: { issues: [raw(1), raw(2)], total_count: 2 } },
       "GET /easy_autocompletes/allowed_issue_statuses.json": { body: [{ text: "已解決", value: 3 }] },
@@ -180,6 +185,7 @@ describe("loadBatch", () => {
 describe("previewResolve", () => {
   it("只取這個專案裡指派給我的；里程碑不問允許清單", async () => {
     const { fetch, calls } = fakeFetch({
+      "GET /users/current.json": ME,
       "GET /issue_statuses.json": STATUSES,
       "GET /issues.json": (c) =>
         c.query.get("assigned_to_id") === "me"
@@ -279,6 +285,7 @@ describe("cli issue resolve", () => {
     });
   }
   const base: Record<string, Route> = {
+    "GET /users/current.json": ME,
     "GET /issue_statuses.json": STATUSES,
     "GET /issues.json": { body: { issues: [raw(1), raw(2), raw(3, { tracker: { id: 1, name: "臭蟲" } })], total_count: 3 } },
     "GET /easy_autocompletes/allowed_issue_statuses.json": (c) =>
