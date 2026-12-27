@@ -2,9 +2,20 @@
 
 每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版發布。格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 
-## 未發版
+## v0.3.0（2026-12-27）
 
-尚未打 tag 的改動。同事跟發版標籤更新，這裡的改動要等下一版才會拿到。
+v0.2.1 之後併入 main 的改動。執行檔與 skill 壓縮檔一起更新。
+
+**本版會改變既有行為的項目**：
+
+1. 更新 skill 的指令會先刪掉舊的 `pj-axi` skill 目錄再解壓新檔；壓縮檔多了 `VERSION` 檔，裝完會印出版號。README 第 7 步照做即可，不要只覆蓋解壓。
+2. `issue create` 的指派對象不能指派時，整批停下並回報，不會只略過那一筆。只在假伺服器上驗證過；真的 LawPJ 可指派成員清單是否涵蓋所有對象，尚未確認。
+3. `attachment get --out` 遇到同名檔不再覆蓋，會回報錯誤。
+4. `issue get`、`issue list --fields updated`、`issue search`、`attachment get`、`project docs` 的時間改印台灣時間（以前是 UTC）。
+5. 不再自動跟隨轉址：收到 3xx 時回報被轉到哪裡，金鑰與寫入內容不會送過去。
+6. 附件只從和 `LAWPJ_BASE_URL` 相同來源的網址下載。
+7. 所有指令的輸出把目前的金鑰、`api_key` 欄位與網址裡的帳密換成 `***`（原本只有 `doctor` 遮金鑰）。
+8. `--plan` 與 `--notes-file` 讀到不是 UTF-8 的檔案，或 plan 裡有遮蔽過的網址（`://***@`），一律回 `invalid_input`、不寫回 LawPJ。
 
 ### 新增
 
