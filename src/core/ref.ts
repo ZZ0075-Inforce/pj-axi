@@ -107,6 +107,19 @@ export async function listAssignable(client: Client, issueId: number): Promise<A
   return out;
 }
 
+/** 可指派對象 id → 顯示名稱；群組加註，免得和同名的人混在一起。 */
+export function assignableNames({ users, groups }: Assignable): Map<number, string> {
+  return new Map([...users, ...groups.map((g) => ({ id: g.id, name: `${g.name}（群組）` }))].map((a) => [a.id, a.name]));
+}
+
+/** 專案成員 id → 名稱，含群組。沒有 issue 可問 `listAssignable` 時用。 */
+export async function membershipNames(client: Client, projectId: number): Promise<Map<number, string>> {
+  type Raw = { user?: Named; group?: Named };
+  const { items } = await fetchAllPages<Raw>(client, `/projects/${projectId}/memberships.json`, "memberships");
+  const pick = (k: keyof Raw) => items.flatMap((m) => (m[k] ? [m[k]] : []));
+  return assignableNames({ users: pick("user"), groups: pick("group") });
+}
+
 export async function listTimeActivities(client: Client): Promise<Activity[]> {
   type Raw = { time_entry_activities?: { id: number; name: string; is_default?: boolean; active?: boolean }[] };
   let data: Raw;

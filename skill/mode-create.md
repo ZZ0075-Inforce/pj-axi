@@ -44,7 +44,7 @@ requirement 模式一定要 `tracker_id`：跑 `pj-axi ref trackers`，把選項
 pj-axi issue create --plan "<plan.json>"
 ```
 
-指令會解析目標（requirement → 專案名＋id；issue → 父 issue 的專案／tracker／subject）並驗證整棵樹，**不建立任何 issue**。把輸出完整呈現給使用者：`target`（專案、tracker、父 issue）、`tree`（縮排顯示層級與各筆欄位）、`warnings`（被略過的格式錯誤等）。
+指令會解析目標（requirement → 專案名＋id；issue → 父 issue 的專案／tracker／subject）並驗證整棵樹，**不建立任何 issue**。把輸出完整呈現給使用者：`target`（專案、tracker、父 issue）、`tree`（縮排顯示層級與各筆欄位，含指派對象的人名）、`warnings`（被略過的格式錯誤等）。
 
 依 `SKILL.md` 的**確認閘**取得使用者明確確認後才進 Step 3。要改大綱／欄位／tracker 就回 Step 1。
 

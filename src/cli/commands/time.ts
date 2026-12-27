@@ -229,12 +229,14 @@ export const timeDelete: Command = {
   },
 };
 
+const ACTIVITY_SHOWN = 200;
+
 export const activity: Command = {
   name: "activity",
   summary: "我在 LawPJ 寫入過的事件（建 issue、改欄位、討論、附件、工時）；預設今天",
   usage: "pj-axi activity [--date <日期|today>] [--all]",
   options: { date: { type: "string" }, all: { type: "boolean" } },
-  notes: ["不含瀏覽：只看不改的 issue 不會出現。時間已換成台灣時間。"],
+  notes: ["不含瀏覽：只看不改的 issue 不會出現。時間已換成台灣時間。", `最多列 ${ACTIVITY_SHOWN} 筆；超過時輸出寫明還有幾筆沒列。`],
   async run(ctx, v) {
     const c = ctx();
     const me = await c.me();
@@ -243,9 +245,11 @@ export const activity: Command = {
     const out: Record<string, unknown> = {
       date: date ?? "全部",
       totalCount: events.length,
-      events: events.slice(0, 200).map((e) => ({ time: `${e.localDate} ${e.localTime}`, type: e.type, issue: e.issueId ?? "", title: e.title })),
+      events: events.slice(0, ACTIVITY_SHOWN).map((e) => ({ time: `${e.localDate} ${e.localTime}`, type: e.type, issue: e.issueId ?? "", title: e.title })),
     };
     if (events.length === 0) out.message = "這天沒有任何寫入事件";
+    const hidden = events.length - ACTIVITY_SHOWN;
+    if (hidden > 0) out.message = `只列 ${ACTIVITY_SHOWN} 筆，還有 ${hidden} 筆沒列`;
     print(out);
   },
 };

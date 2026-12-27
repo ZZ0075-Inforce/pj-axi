@@ -16,6 +16,8 @@ pj-axi issue list --project ITG026-040 --status all --fields due,tracker
 
 預設就是「指派給我＋未結案」（要看已結案才加 `--status all`／`closed`；要看別人的加 `--anyone`）。回給使用者短列表，問從哪筆開始。
 
+`issue list` 不一定列完：輸出的 `totalCount` 大於 `shown` 時，照 `help[]` 加 `--limit` 看完，再說「全部」或「沒有」。
+
 ## A2. 抓單筆完整內容
 
 ```
@@ -42,10 +44,11 @@ pj-axi issue get 204178 --details --full
 
 ```
 pj-axi project docs ITG026-040                   # 列正本（同檔名只留最新版）
-pj-axi attachment get 125703 --out <scratchpad>  # 下載（保留原檔名）
+pj-axi attachment get 125703 --out <scratchpad>  # 下載（原檔名，同名不覆蓋）
 ```
 
 - issue 附件的 id 在 A2 的 `attachments` 表；正本的 id 在 `project docs` 的 `attachmentId`。兩者下載方式相同。
+- 資料夾裡已有同名檔時會改用帶附件編號的檔名：讀輸出的 `saved.path` 那個檔，不要照原檔名開。
 - feed 一次最多 15 筆：`help[]` 若提示「可能還有更舊的」，照它給的 `--before` 再撈一批。
 - **圖片／PDF 下載到 scratchpad 後，用 Read 工具直接看**（Read 原生 render 圖片與 PDF，不靠 OCR、不用猜內容）；Word／Excel 用 `markitdown` 或 `office2text` 轉文字。目標是把內容 **render 出來看到**，不是列檔名了事；只有圖真的判讀不出、或需要業務語意時，才**列出 filename 反問使用者**。
 

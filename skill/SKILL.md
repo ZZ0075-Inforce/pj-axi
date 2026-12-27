@@ -29,7 +29,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 ## 工具：一律用 `pj-axi`，不要手刻 curl
 
-所有 LawPJ 操作都走 `pj-axi` 指令（`pj-axi` 已在 PATH，Bash／PowerShell 皆可直接呼叫。`<pj-axi repo>` 指從原始碼安裝時 `git clone` 出來的資料夾絕對路徑，不知道就請使用者提供；下載執行檔安裝的人本機沒有這個資料夾，文件看 https://github.com/ZZ0075-Inforce/pj-axi ）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件要用原檔名下載、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
+所有 LawPJ 操作都走 `pj-axi` 指令（`pj-axi` 已在 PATH，Bash／PowerShell 皆可直接呼叫。`<pj-axi repo>` 指從原始碼安裝時 `git clone` 出來的資料夾絕對路徑，不知道就請使用者提供；下載執行檔安裝的人本機沒有這個資料夾，文件看 https://github.com/ZZ0075-Inforce/pj-axi ）。它已經封好這台 Easy Redmine 踩過的坑：`set_filter=1`、需求單號→project_id、真實 user id、journals 排成時間正序、分頁、附件用原檔名下載且不覆蓋同名檔、UTC 換台灣時間、workflow 靜默忽略狀態、概述 CRLF……**手刻 curl 就是在重犯這些錯。**
 
 - **用法以 `pj-axi <指令> --help` 為準**（含 plan JSON 格式、可改欄位）；本 skill 只寫 CLI 管不到的工作規則。`pj-axi --help` 列全部指令。
 - `pj-axi`（不帶參數）：我是誰、未結案數、今天已登工時。

@@ -12,7 +12,7 @@ import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, UNVERIFIED_WRITE 
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
-import { findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
+import { assignableNames, findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
   "subject",
@@ -185,7 +185,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
       const assignable = await listAssignable(client, t.key);
       let names: Map<number, string>;
       if (assignable) {
-        names = new Map([...assignable.users, ...assignable.groups.map((g) => ({ id: g.id, name: `${g.name}（群組）` }))].map((a) => [a.id, a.name]));
+        names = assignableNames(assignable);
       } else {
         const pid = issue.project.id;
         if (!memberCache.has(pid)) {

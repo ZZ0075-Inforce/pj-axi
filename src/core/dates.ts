@@ -21,6 +21,13 @@ export function toLocal(iso: string | Date, offsetHours = TW_OFFSET_HOURS): { da
   };
 }
 
+/** 時間戳 → 台灣時間 `YYYY-MM-DD HH:mm`，給人看的輸出用；沒有值回 undefined，解析不了的原樣回。 */
+export function formatLocal(iso: string | undefined): string | undefined {
+  if (!iso || Number.isNaN(Date.parse(iso))) return iso || undefined;
+  const { date, time } = toLocal(iso);
+  return `${date} ${time}`;
+}
+
 export function todayLocal(now: Date = new Date(), offsetHours = TW_OFFSET_HOURS): string {
   return toLocal(now, offsetHours).date;
 }

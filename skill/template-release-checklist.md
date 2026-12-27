@@ -10,7 +10,7 @@
 - **位置**：需求單的「正式上線」里程碑底下（`pj-axi project milestones <需求單號>`，例：「里程碑08：正式上線(預計X/X上線)」）。
   issue 模式，`key` 是里程碑的 issue id，**一定要帶 `tracker_id: 5`**（任務）。找不到這個里程碑就問使用者要建在哪。
 - **subject**：`[PG]上線 checklist`；指派自己；`description` 用下面的範本填好。
-- 建之前先 `pj-axi issue list --project <需求單號> --status all --anyone` 看有沒有同名 issue，有就改它，不要再建一張。
+- 建之前先 `pj-axi issue list --project <需求單號> --keyword "上線 checklist" --status all --anyone` 看有沒有同名 issue，有就改它，不要再建一張。`totalCount` 大於 `shown` 時加 `--limit` 看完再判斷。
 - **建的時機與誰建**（使用者決定，2026-12-07）：merge 進 `ot` 時（「需求單開發流程」第 4 步）由**開發 session** 建骨架，只填第 2～5 段
   （「2. DB」「3. 上線時機」「4. 上線後驗證」「5. 異常處理」）；「現況」、hash 表、「1. 程式」三段還沒有資料，各段只寫一行
   「上線時由 /inforce:release 填」（有安裝 inforce plugin 才用，沒有就由發版的人自己填），由 `/inforce:release` 回填。`/inforce:release` 找不到 checklist 時才照範本新建（後備）。
