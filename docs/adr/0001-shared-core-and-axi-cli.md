@@ -32,3 +32,11 @@ project_id。AI 每次照說明手刻 curl，就有機會重犯。SlimeKit（桌
    免得出現在錯誤訊息或紀錄裡）。
 7. **工作規則留在 skill，不進 CLI**：例如「臭蟲修完改『已修正』並轉回開立人、任務只轉回」
    是團隊慣例，CLI 只提供能力（改狀態、改指派），怎麼用由 skill 說明。
+
+## 後記（2026-12-28）
+
+v0.3.0 已有以下變化：
+
+1. `bin` 改由 `bin/pj-axi.js` 先檢查 Node.js 版本，再載入 CLI 原始碼。
+2. 另有 `scripts/build-exe.mjs` 可打包免安裝 Node.js 的 `pj-axi.exe`；從原始碼執行仍是零 build。
+3. 需求單搜尋中，伺服器會忽略 `scope=projects`，程式另送 `projects=1` 並依 `type` 過濾（`src/core/issues.ts`）；專案名稱必須以代號開頭才採用（`src/core/projects.ts`）。
