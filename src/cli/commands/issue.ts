@@ -4,19 +4,27 @@ import {
   applyCreatePlan,
   applyResolve,
   applyUpdates,
+  assignableNames,
+  type Client,
+  formatLocal,
   type CreateResult,
   getIssue,
   HELD_BACK,
   type Issue,
+  type IssueDetail,
   type IssueInclude,
   isUnknownOutcome,
+  listAssignable,
   listIssues,
   listIssuesByKeyword,
+  listStatuses,
+  membershipNames,
   needsCheck,
   parseIssueId,
   previewResolve,
   previewUpdates,
   type ResolveCandidate,
+  resolveAssignees,
   resolveCreateTarget,
   resolveProject,
   RESOLVED_STATUS_NAME,
@@ -56,10 +64,41 @@ function issueRow(i: Issue, extra: Set<string>) {
   if (extra.has("due")) row.due = i.dueDate ?? "";
   if (extra.has("estimated")) row.estimated = i.estimatedHours ?? "";
   if (extra.has("spent")) row.spent = i.spentHours ?? "";
-  if (extra.has("updated")) row.updated = i.updatedOn ?? "";
+  if (extra.has("updated")) row.updated = formatLocal(i.updatedOn) ?? "";
   if (extra.has("parent")) row.parent = i.parentId ?? "";
   if (extra.has("url")) row.url = i.url;
   return row;
+}
+
+/**
+ * 變更明細的狀態與指派只有編號；回一個把它換成「名稱 (編號)」的函式。
+ * 名稱只是輔助：查不到或查詢失敗都只印編號，不讓 `issue get` 失敗。
+ */
+async function detailLabeler(client: Client, issue: IssueDetail): Promise<(field: string, value: string) => string> {
+  const details = (issue.journals ?? []).flatMap((j) => j.details);
+  const idsOf = (field: string) => details.filter((d) => d.name === field).flatMap((d) => [d.oldValue, d.newValue]).filter(Boolean).map(Number);
+  const names: Record<string, Map<number, string>> = { status_id: new Map(), assigned_to_id: new Map() };
+  if (idsOf("status_id").length) {
+    for (const s of await listStatuses(client).catch(() => [])) names.status_id!.set(s.id, s.name);
+  }
+  const people = names.assigned_to_id!;
+  for (const u of [issue.assignedTo, issue.author, ...(issue.journals ?? []).map((j) => j.user)]) if (u?.name) people.set(u.id, u.name);
+  // 可指派清單沒有已離開或角色不可指派的人，再問一次專案成員
+  const lookups = [
+    async () => {
+      const a = await listAssignable(client, issue.id);
+      return a ? assignableNames(a) : new Map<number, string>();
+    },
+    () => membershipNames(client, issue.project.id),
+  ];
+  for (const lookup of lookups) {
+    if (idsOf("assigned_to_id").every((id) => people.has(id))) break;
+    for (const [id, name] of await lookup().catch(() => new Map<number, string>())) people.set(id, name);
+  }
+  return (field, value) => {
+    const name = names[field]?.get(Number(value));
+    return name ? `${name} (${value})` : value;
+  };
 }
 
 export const issueGet: Command = {
@@ -102,23 +141,24 @@ export const issueGet: Command = {
         estimated: i.estimatedHours,
         spent: i.spentHours,
         done: i.doneRatio,
-        updated: i.updatedOn,
+        updated: formatLocal(i.updatedOn),
         url: i.url,
         description: i.description ? truncate(i.description, 600, full) : "（空白——需求主體多半在需求單正本）",
       }),
     };
     if (i.journals) {
       const notes = i.journals.filter((j) => j.notes.trim());
-      out.journals = notes.map((j) => ({ on: j.createdOn, user: j.user?.name ?? "", notes: truncate(j.notes, 400, full) }));
+      out.journals = notes.map((j) => ({ on: formatLocal(j.createdOn), user: j.user?.name ?? "", notes: truncate(j.notes, 400, full) }));
       if (notes.length === 0) out.journals_message = "沒有文字討論（可能只有欄位變更；加 --details 看）";
       if (bool(v.details)) {
+        const label = await detailLabeler(ctx().client, i);
         out.changes = i.journals.flatMap((j) =>
           j.details.map((d) => ({
-            on: j.createdOn,
+            on: formatLocal(j.createdOn),
             user: j.user?.name ?? "",
             field: d.name,
-            from: truncate(d.oldValue ?? "", 200, full),
-            to: truncate(d.newValue ?? "", 200, full),
+            from: truncate(label(d.name, d.oldValue ?? ""), 200, full),
+            to: truncate(label(d.name, d.newValue ?? ""), 200, full),
           })),
         );
       }
@@ -141,7 +181,7 @@ export const issueList: Command = {
   name: "issue list",
   summary: "列 issue（預設：指派給我、未結案）",
   usage:
-    "pj-axi issue list [--project <需求單號|id>] [--main-project <id>] [--keyword <字>] [--query <query_id>] [--status open|closed|all] [--anyone] [--updated-since <日期>] [--updated-by-me] [--limit N] [--fields a,b]",
+    "pj-axi issue list [--project <需求單號|id>] [--main-project <id>] [--keyword <字>] [--query <query_id>] [--status open|closed|all] [--anyone] [--updated-since <日期>] [--updated-by-me] [--parent <id>] [--limit N] [--fields a,b]",
   options: {
     project: { type: "string" },
     "main-project": { type: "string" },
@@ -157,6 +197,8 @@ export const issueList: Command = {
   },
   notes: [
     `--fields 可加：${LIST_EXTRA_FIELDS.join(", ")}`,
+    "預設最多 50 筆（--limit 改）；shown 小於 totalCount 代表沒列完。",
+    "--parent <id> 列這張 issue 的直接子單（不含孫單）。",
     "--main-project 查這個專案與底下所有子專案；母專案本身不能讀（--project 回 403）時用它。",
     "--keyword 查標題或概述含這段文字的，不分大小寫；空格也算在內，要查多個關鍵字就分次查。",
     "預設只列指派給我、未結案的；要查所有人的舊單，加 --anyone --status all。",
@@ -217,13 +259,16 @@ export const issueSearch: Command = {
   summary: "以關鍵字搜尋 issue（LawPJ 內建的全站搜尋，會漏單）",
   usage: "pj-axi issue search <關鍵字> [--limit N]",
   options: { limit: { type: "string" } },
-  notes: ["LawPJ 的內建搜尋會漏掉很多符合的單。要查齊標題與概述，用 pj-axi issue list --keyword <關鍵字> --anyone --status all。"],
+  notes: [
+    "預設最多 25 筆（--limit 改）。",
+    "LawPJ 的內建搜尋會漏掉很多符合的單。要查齊標題與概述，用 pj-axi issue list --keyword <關鍵字> --anyone --status all。",
+  ],
   async run(ctx, v, pos) {
     const q = needPositional(pos, 0, "關鍵字", this.usage);
     const { hits, totalCount } = await searchIssues(ctx().client, q, intArg(v.limit, "limit") ?? 25);
     const out: Record<string, unknown> = {
       totalCount,
-      issues: hits.map((h) => ({ id: h.id, title: h.title, type: h.type, on: h.datetime ?? "" })),
+      issues: hits.map((h) => ({ id: h.id, title: h.title, type: h.type, on: formatLocal(h.datetime) ?? "" })),
     };
     if (hits.length === 0) out.message = `內建搜尋找不到含「${q}」的 issue`;
     print(out, [
@@ -233,7 +278,9 @@ export const issueSearch: Command = {
   },
 };
 
-function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}, full = false, depth = 0, out: Record<string, unknown>[] = []) {
+type TreeNames = { priority: Record<number, string>; assignee: (id: number | undefined) => string };
+
+function treeRows(nodes: ValidNode[], names: TreeNames, full: boolean, depth = 0, out: Record<string, unknown>[] = []) {
   for (const n of nodes) {
     out.push(
       compact({
@@ -242,12 +289,12 @@ function treeRows(nodes: ValidNode[], priorityNames: Record<number, string> = {}
         estimated: n.fields.estimated_hours,
         start: n.fields.start_date,
         due: n.fields.due_date,
-        assignee: n.fields.assigned_to_id,
-        priority: n.fields.priority_id !== undefined ? `${priorityNames[n.fields.priority_id] ?? ""} (${n.fields.priority_id})` : undefined,
+        assignee: names.assignee(n.fields.assigned_to_id),
+        priority: n.fields.priority_id !== undefined ? `${names.priority[n.fields.priority_id] ?? ""} (${n.fields.priority_id})` : undefined,
         description: n.fields.description ? truncate(n.fields.description, 60, full) : undefined,
       }),
     );
-    treeRows(n.children, priorityNames, full, depth + 1, out);
+    treeRows(n.children, names, full, depth + 1, out);
   }
   return out;
 }
@@ -309,6 +356,7 @@ export const issueCreate: Command = {
     "建在里程碑底下：mode issue、key 用里程碑 id（pj-axi project milestones <需求單號> 查），並指定 tracker_id（不指定會沿用父 issue 的，里程碑底下會擋）。",
     'issue 模式：{"mode":"issue","key":214808,"tree":[…]}——tree 頂層成為該 issue 的子任務，追蹤類型沿用父 issue。',
     "沒指定 assigned_to_id 時預設指派本人（部分追蹤類型必填指派）。",
+    "預覽與 --apply 都先檢查指定的指派對象（issue 模式問父單的可指派清單，requirement 模式用專案成員與群組），不能指派就擋下、一張都不建。",
     "節點可帶 priority_id（優先級，pj-axi ref priorities 查）；不給就用 LawPJ 預設，子節點不會繼承父節點的。",
     "plan 與節點只收上面這些欄位（tracker_id 只能寫在 plan 最外層），打錯或多的鍵直接報錯。",
     "--apply 會比對建立回應的追蹤類型、父單、指派、起訖、預估；不同的列在 notApplied、ok: false——issue 已經建立，不要重建。",
@@ -319,14 +367,22 @@ export const issueCreate: Command = {
     const plan = validateCreatePlan(readJson(planPath));
     const c = ctx();
     const target = await resolveCreateTarget(c.client, plan);
+    const assignees = await resolveAssignees(c.client, plan, target);
+    const warnings = assignees.checked ? plan.warnings : [...plan.warnings, "查不到可指派清單，指派對象沒有檢查"];
     const targetOut = compact({
       project: `${target.projectName} (id ${target.projectId})`,
       tracker: `${target.trackerName} (id ${target.trackerId})`,
       parent: target.parentIssueId ? `#${target.parentIssueId} ${target.parentSubject ?? ""}` : undefined,
     });
     if (!bool(v.apply)) {
+      const assignee = (id: number | undefined) => {
+        if (id === undefined) return `${target.defaultAssigneeName} (${target.defaultAssigneeId})（沒指定，指派給自己）`;
+        const name = assignees.names.get(id);
+        return name ? `${name} (${id})` : String(id);
+      };
+      const tree = treeRows(plan.tree, { priority: target.priorityNames ?? {}, assignee }, bool(v.full));
       print(
-        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree: treeRows(plan.tree, target.priorityNames, bool(v.full)), warnings: plan.warnings },
+        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree, warnings },
         ["確認無誤後同一指令加 --apply 才會建立（建了刪不掉）"],
       );
       return;
@@ -362,7 +418,7 @@ export const issueCreate: Command = {
     } else if (all.some((r) => !r.ok && !r.notApplied)) {
       help.push("把失敗的子樹重組成新 plan 再跑一次（成功與已建立的不要重建）");
     }
-    print({ mode: "applied", target: targetOut, summary, results: resultRows(results) }, help);
+    print({ mode: "applied", target: targetOut, summary, results: resultRows(results), ...(warnings.length ? { warnings } : {}) }, help);
     if (summary.fail) process.exitCode = 1;
   },
 };
@@ -422,6 +478,7 @@ export const issueUpdate: Command = {
         results: results.map((r) =>
           compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
+        ...(warnings.length ? { warnings } : {}),
       },
       checkHelp(results) ??
         (summary.fail

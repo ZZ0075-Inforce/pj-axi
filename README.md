@@ -71,6 +71,10 @@ pj-axi time list                      # 我今天已登的工時
 pj-axi hours ITG026-040               # 我在這張需求單花了多少工時
 ```
 
+- 輸出裡的時間是台灣時間（`api get` 是伺服器原文，不換算）。
+- `issue list` 預設最多 50 筆、`issue search` 25 筆；要更多加 `--limit`。`activity` 最多列 200 筆，超過會寫明還有幾筆。
+- `attachment get --out` 不覆蓋同名檔：改用帶附件編號的檔名，輸出寫實際路徑。
+
 ### 寫入（預覽 → `--apply`）
 
 所有寫入指令都先不加 `--apply` 預覽，內容正確再加 `--apply` 送出。送出後有核對的只有下列幾種，其他（`time create`、`time delete`、`upload --to notes`、`gantt set` 的逐日分配）不讀回，要確認就自己查：
@@ -120,6 +124,7 @@ pj-axi time create --plan entries.json --apply    # 送出
 
 - 要補內容到 issue，預設用「概述補充段」（`description_append`）附加在概述最下方，不會蓋掉原文；`description` 是整段取代，要先取回原文再改。
 - 狀態轉換受 workflow 限制，不允許的狀態在預覽階段就會被擋；允許狀態或可指派清單查詢出錯（5xx、非 JSON）時預覽直接失敗，稍後再跑。`issue resolve` 只會把狀態改成「已解決」；撤銷、已結束請用 `issue update`。
+- `issue create` 的預覽與 `--apply` 都先檢查寫明的指派對象能不能指派，不能就整批不建；沒寫指派的會指派給自己。
 - `issue resolve` 只動指派給你本人的 issue；指派給群組或別人的列在 `skipped`。
 - `time delete` 的預覽列出登記人、專案與 issue 標題，不是你的工時另列 `warning`。要看某張 issue 上各筆工時是誰的：`pj-axi time list --issue <id> --anyone`。
 - 需求單號只認名稱以代號開頭的專案；只在標題裡提到代號的專案不會採用。

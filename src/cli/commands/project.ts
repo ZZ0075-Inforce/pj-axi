@@ -1,9 +1,10 @@
 // project resolve｜docs｜milestones、attachment get、hours、upload
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import {
   downloadAttachment,
+  formatLocal,
   getAttachment,
   getIssue,
   ignoredProjectsWarning,
@@ -66,7 +67,7 @@ export const projectDocs: Command = {
     const out: Record<string, unknown> = {
       projectId,
       feedEntries,
-      documents: documents.map((d) => ({ attachmentId: d.attachmentId, filename: d.filename, updated: d.updated })),
+      documents: documents.map((d) => ({ attachmentId: d.attachmentId, filename: d.filename, updated: formatLocal(d.updated) ?? "" })),
     };
     if (documents.length === 0) out.message = "這個專案的文件 feed 裡沒有附件";
     const help: string[] = [];
@@ -105,26 +106,48 @@ export const projectMilestones: Command = {
   },
 };
 
+/**
+ * 寫進資料夾但不覆蓋既有的檔：同名就在主檔名後加附件編號，還是撞名再加序號。
+ * `wx` 讓「檢查有沒有」和「寫入」是同一步。
+ */
+function saveNew(dir: string, filename: string, id: number, bytes: Uint8Array): string {
+  const ext = extname(filename);
+  const stem = filename.slice(0, filename.length - ext.length);
+  for (let n = 0; ; n++) {
+    const path = join(dir, n === 0 ? filename : `${stem}-${id}${n === 1 ? "" : `-${n}`}${ext}`);
+    try {
+      writeFileSync(path, bytes, { flag: "wx" });
+      return path;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
+}
+
 export const attachmentGet: Command = {
   name: "attachment get",
-  summary: "看附件資訊；加 --out 下載到資料夾（保留原檔名）",
+  summary: "看附件資訊；加 --out 下載到資料夾（原檔名，同名不覆蓋）",
   usage: "pj-axi attachment get <attachment_id> [--out <資料夾>]",
   options: { out: { type: "string" } },
-  notes: ["圖片／PDF 下載後直接用 Read 工具看，不要猜內容。"],
+  notes: [
+    "資料夾裡已有同名檔時不覆蓋，改用帶附件編號的檔名（例 image-502.png）；實際路徑看輸出的 saved.path。",
+    "圖片／PDF 下載後直接用 Read 工具看，不要猜內容。",
+  ],
   async run(ctx, v, pos) {
     const c = ctx();
     const id = intArg(needPositional(pos, 0, "attachment_id", this.usage), "attachment_id")!;
     const a = await getAttachment(c.client, id);
     const out: Record<string, unknown> = {
-      attachment: compact({ id: a.id, filename: a.filename, size: a.filesize, type: a.contentType, created: a.createdOn, author: a.author?.name }),
+      attachment: compact({ id: a.id, filename: a.filename, size: a.filesize, type: a.contentType, created: formatLocal(a.createdOn), author: a.author?.name }),
     };
     const dir = str(v.out);
     if (dir) {
       const bytes = await downloadAttachment(c.client, a);
       mkdirSync(dir, { recursive: true });
-      const path = join(dir, a.filename.replace(/[\\/:*?"<>|]/g, "_"));
-      writeFileSync(path, bytes);
+      const filename = a.filename.replace(/[\\/:*?"<>|]/g, "_");
+      const path = saveNew(dir, filename, a.id, bytes);
       out.saved = { path, bytes: bytes.length };
+      if (basename(path) !== filename) out.renamed = `資料夾已有同名檔 ${filename}，沒有覆蓋，改存 ${basename(path)}`;
     }
     print(out, dir ? [] : [`pj-axi attachment get ${id} --out <資料夾>`]);
   },

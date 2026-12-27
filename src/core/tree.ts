@@ -6,7 +6,7 @@ import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl, normalizeIssue } from "./issues.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
-import { findPriority, listPriorities, listTrackers } from "./ref.ts";
+import { assignableNames, findPriority, listAssignable, listPriorities, listTrackers, membershipNames } from "./ref.ts";
 
 export type IssueFields = {
   subject: string;
@@ -130,6 +130,7 @@ export type CreateTarget = {
   parentSubject?: string;
   /** 沒指定指派時預設本人（部分追蹤類型必填指派，不帶會 422）。 */
   defaultAssigneeId: number;
+  defaultAssigneeName?: string;
   /** tree 裡用到的優先級 id → 名稱（給預覽顯示）；沒用到就不查、不帶。 */
   priorityNames?: Record<number, string>;
 };
@@ -177,7 +178,7 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
       ? await getProjectById(client, Number(k))
       : await resolveProject(client, k);
     const trackerId = plan.trackerId!;
-    return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id, ...priority };
+    return { projectId: p.id, projectName: p.name, trackerId, trackerName: trackerName(trackerId), defaultAssigneeId: me.id, defaultAssigneeName: me.name, ...priority };
   }
   const parent = await getIssue(client, Number(plan.key));
   // 沒指定就沿用父 issue 的追蹤類型——但父是里程碑時，子任務會變成「里程碑」，不是使用者要的
@@ -195,8 +196,53 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     parentIssueId: parent.id,
     parentSubject: parent.subject,
     defaultAssigneeId: me.id,
+    defaultAssigneeName: me.name,
     ...priority,
   };
+}
+
+const explicitAssignees = (tree: ValidNode[]): { subject: string; id: number }[] =>
+  tree.flatMap((n) => [
+    ...(n.fields.assigned_to_id === undefined ? [] : [{ subject: n.fields.subject, id: n.fields.assigned_to_id }]),
+    ...explicitAssignees(n.children),
+  ]);
+
+/** 端點不開放時回 undefined；父單回空清單也當作問不到，退回專案成員。 */
+async function assigneeCandidates(client: Client, target: CreateTarget): Promise<Map<number, string> | undefined> {
+  if (target.parentIssueId) {
+    const assignable = await listAssignable(client, target.parentIssueId);
+    if (assignable && assignable.users.length + assignable.groups.length > 0) return assignableNames(assignable);
+  }
+  try {
+    const members = await membershipNames(client, target.projectId);
+    return members.size ? members : undefined;
+  } catch (e) {
+    if (e instanceof LawpjError && ["not_found", "unauthorized", "forbidden"].includes(e.code)) return undefined;
+    throw e;
+  }
+}
+
+/**
+ * 檢查 plan 寫明的指派對象能不能指派（不寫任何東西），回 id → 名稱。不能指派就丟 `invalid_input`：
+ * 建到一半才被 422 的話，前面建好的 issue 刪不掉。查不到清單時不擋，`checked` 為 false。
+ */
+export async function resolveAssignees(
+  client: Client,
+  plan: ValidCreatePlan,
+  target: CreateTarget,
+): Promise<{ names: Map<number, string>; checked: boolean }> {
+  const wanted = explicitAssignees(plan.tree);
+  if (wanted.length === 0) return { names: new Map(), checked: true };
+  const names = await assigneeCandidates(client, target);
+  if (!names) return { names: new Map(), checked: false };
+  const bad = wanted.find((w) => !names.has(w.id));
+  if (bad) {
+    const where = target.parentIssueId ? `--issue ${target.parentIssueId}` : `--project ${target.projectId}`;
+    throw new LawpjError("invalid_input", `「${bad.subject}」的 assigned_to_id ${bad.id} 不能被指派（專案「${target.projectName}」），送出會被拒`, {
+      hint: `用 pj-axi ref members ${where} 查可指派的人`,
+    });
+  }
+  return { names, checked: true };
 }
 
 export type CreateResult = {

@@ -13,6 +13,7 @@
 
 ### 修正
 
+- 說明、預覽和實際行為一致：`issue list --help` 寫出 `--parent`，`issue list`／`issue search` 寫出預設筆數；`issue get`、`issue list --fields updated`、`issue search`、`attachment get`、`project docs` 的時間改印台灣時間；`issue create` 先檢查指派對象能否指派並印人名；`attachment get --out` 不覆蓋同名檔；`issue get --details` 的狀態與指派併列名稱與編號；`activity --all` 寫明還有幾筆沒列；`issue create`／`update` 加 `--apply` 也印 `warnings`。
 - `--plan <檔案>` 與 `--notes-file` 讀到不是 UTF-8 的檔案（Big5、UTF-16）時回 `invalid_input`、不送出；以前會把亂碼寫進 LawPJ 並回報成功。
 - 避免重跑造成重複寫入：寫入收到 HTTP 500 或沒有預期內容的成功回應時改報「結果不明」；批次寫入遇到第一筆結果不明就停下並逐筆印出進度；`time create` 部分失敗、概述補充段已寫入、`upload --to description` 讀回不符時，訊息寫明哪些已經送出；結果不明的提示加上「隔幾分鐘再查一次」。
 - `gantt set` 的預覽與 `--apply` 逐日列出 `from`～`to` 之外（含週末）不會寫回、因整包取代而消失的排定時數；以前不會提。寫入的內容沒有改。
