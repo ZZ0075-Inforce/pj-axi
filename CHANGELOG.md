@@ -10,7 +10,7 @@ v0.2.1 之後併入 main 的改動。執行檔與 skill 壓縮檔一起更新。
 
 1. 更新 skill 的指令會先刪掉舊的 `pj-axi` skill 目錄再解壓新檔；壓縮檔多了 `VERSION` 檔，裝完會印出版號。README 第 7 步照做即可，不要只覆蓋解壓。
 2. `issue create` 的指派對象不能指派時，整批停下並回報，不會只略過那一筆。只在假伺服器上驗證過；真的 LawPJ 可指派成員清單是否涵蓋所有對象，尚未確認。
-3. `attachment get --out` 遇到同名檔不再覆蓋，會回報錯誤。
+3. `attachment get --out` 遇到同名檔不再覆蓋，改用帶附件編號的檔名存檔（例如 `image-502.png`），輸出寫實際路徑。
 4. `issue get`、`issue list --fields updated`、`issue search`、`attachment get`、`project docs` 的時間改印台灣時間（以前是 UTC）。
 5. 不再自動跟隨轉址：收到 3xx 時回報被轉到哪裡，金鑰與寫入內容不會送過去。
 6. 附件只從和 `LAWPJ_BASE_URL` 相同來源的網址下載。
