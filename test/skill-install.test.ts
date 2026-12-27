@@ -23,7 +23,8 @@ function documentedCommand(): string {
 
 const has = (shell: string) => windows && spawnSync(shell, ["-NoProfile", "-Command", "exit 0"]).status === 0;
 
-describe.each(["powershell", "pwsh"])("README 第 7 步（%s，執行原則 Restricted）", (shell) => {
+// 每個案例要啟動一到兩次 PowerShell，機器忙的時候一次可以超過預設的 5 秒
+describe.each(["powershell", "pwsh"])("README 第 7 步（%s，執行原則 Restricted）", { timeout: 60_000 }, (shell) => {
   let dir: string;
   let home: string;
 
