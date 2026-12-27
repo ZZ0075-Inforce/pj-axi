@@ -3,7 +3,7 @@
 // 而且不能刪到原始碼安裝者用連結指過去的倉庫內容。
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,7 +45,9 @@ describe.each(["powershell", "pwsh"])("README 第 7 步（%s，執行原則 Rest
     cpSync(join(root, "skill"), join(stage, "pj-axi"), { recursive: true });
     for (const [file, text] of Object.entries(files)) writeFileSync(join(stage, "pj-axi", file), text);
     const zip = join(home, "Downloads", name);
-    execFileSync(join(process.env.SystemRoot!, "System32", "tar.exe"), ["-a", "-cf", zip, "-C", stage, "pj-axi"]);
+    // tar.exe 只認系統字碼頁：英文版 Windows 開不了含中文的路徑，所以先用英文相對路徑壓好再搬
+    execFileSync(join(process.env.SystemRoot!, "System32", "tar.exe"), ["-a", "-cf", "out.zip", "pj-axi"], { cwd: stage });
+    renameSync(join(stage, "out.zip"), zip);
     utimesSync(zip, new Date(when), new Date(when));
   }
 
