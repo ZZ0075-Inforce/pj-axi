@@ -72,14 +72,18 @@ describe("--help 寫得出旗標與預設筆數", () => {
     expect(missing).toEqual([]);
   });
 
-  it.each([
-    { argv: ["issue", "list"], path: "/issues.json", limit: "50" },
-    { argv: ["issue", "search", "上線"], path: "/search.json", limit: "25" },
-  ])("$argv.1 不給 --limit 時送出的筆數寫在 --help", async ({ argv, path, limit }) => {
-    const r = await run(argv, { [`GET ${path}`]: { body: { issues: [], results: [], total_count: 0 } } });
-    expect(r.calls[0]!.query.get("limit")).toBe(limit);
-    const help = await run([...argv.slice(0, 2), "--help"]);
-    expect(help.out).toContain(`預設最多 ${limit} 筆`);
+  it("issue list 不給 --limit 時最多列 50 筆，--help 寫明", async () => {
+    // list 的上限是抓回來後截斷（每頁固定要 100），所以看列出幾筆
+    const issues = Array.from({ length: 60 }, (_, i) => ({ ...ISSUE, id: 214800 + i }));
+    const r = await run(["issue", "list"], { "GET /issues.json": { body: { issues, total_count: 60 } } });
+    expect(r.out).toContain("shown: 50");
+    expect((await run(["issue", "list", "--help"])).out).toContain("預設最多 50 筆");
+  });
+
+  it("issue search 不給 --limit 時要 25 筆，--help 寫明", async () => {
+    const r = await run(["issue", "search", "上線"], { "GET /search.json": { body: { results: [], total_count: 0 } } });
+    expect(r.calls[0]!.query.get("limit")).toBe("25");
+    expect((await run(["issue", "search", "--help"])).out).toContain("預設最多 25 筆");
   });
 });
 
@@ -99,7 +103,7 @@ describe("時間印台灣時間", () => {
     expect(r.out).not.toContain("17:30");
   });
 
-  it.each([
+  it.each<{ name: string; argv: string[]; routes: Record<string, Route> }>([
     {
       name: "issue list --fields updated",
       argv: ["issue", "list", "--fields", "updated"],
@@ -165,7 +169,8 @@ describe("issue create 預覽檢查指派對象", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("李小華 (702)");
     expect(r.out).toContain("開發上線群組（群組） (900)");
-    expect(r.out).toContain("王小明 (651)（沒指定，指派給自己）");
+    // 本人姓名照 `/users/current.json` 的 firstname、lastname 組，和 `pj-axi` 首頁一致
+    expect(r.out).toContain("小明 王 (651)（沒指定，指派給自己）");
   });
 
   it("可指派清單和成員都不開放：不擋，但寫明沒檢查", async () => {
