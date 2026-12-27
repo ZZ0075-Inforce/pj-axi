@@ -71,7 +71,7 @@ export type AllocationWriteRow = { issueId: number; userId: number; date: string
  * 原本自動攤在第三天的 1.5h 就被刪掉）——所以甘特頁每次都送該 issue 的整包分配。
  * 這裡照做：有編輯的 issue 送出窗內每個有值的日子；改過的格子標手動調整分配，
  * 沒改的沿用原值與原旗標；改成 0 的格子也送（標手動，表示「這天刻意不排」）。
- * 窗外的舊分配不送——起訖已貼齊到窗內，它們本來就會落在起訖之外。
+ * 窗外的舊分配不送——起訖已貼齊到窗內，它們本來就會落在起訖之外；會少掉哪些由 `unsentAllocations` 列出。
  */
 export function allocationWrites(
   issues: GanttIssue[],
@@ -100,6 +100,30 @@ export function allocationWrites(
     }
   }
   return out;
+}
+
+/**
+ * `allocationWrites` 不會送出、但 `issues` 裡有排時數的日子（窗外與週末）。
+ * `issues` 的分配只涵蓋讀取時給的日期區間，要列得全就得用涵蓋整張 issue 的區間讀。
+ * `zeroOnly`：這張送出的全是 0——整包取代只實測過送非 0 的分配，這種情況會不會移除沒驗過。
+ */
+export function unsentAllocations(
+  issues: GanttIssue[],
+  edits: CellEdit[],
+  window: string[],
+): { issueId: number; date: string; hours: number; zeroOnly: boolean }[] {
+  const writes = allocationWrites(issues, edits, window, 0);
+  const sent = new Set(writes.map((w) => `${w.issueId}|${w.date}`));
+  const edited = new Set(writes.map((w) => w.issueId));
+  const nonZero = new Set(writes.filter((w) => w.hours > 0).map((w) => w.issueId));
+  return issues
+    .filter((i) => edited.has(i.id))
+    .flatMap((i) =>
+      Object.entries(i.resources)
+        .filter(([date, a]) => a.hours > 0 && !sent.has(`${i.id}|${date}`))
+        .map(([date, a]) => ({ issueId: i.id, date, hours: a.hours, zeroOnly: !nonZero.has(i.id) })),
+    )
+    .sort((a, b) => a.issueId - b.issueId || a.date.localeCompare(b.date));
 }
 
 /**

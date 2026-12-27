@@ -35,6 +35,7 @@ import {
   UNKNOWN_WAIT,
   needsCheck,
   type CellEdit,
+  unsentAllocations,
 } from "../../core/index.ts";
 import { APPLY_OPTION, bool, type Command, dateArg, intArg, needPositional, str } from "../command.ts";
 import { readJson } from "../context.ts";
@@ -311,6 +312,8 @@ export const ganttSet: Command = {
   notes: [
     'plan：{"from":"2026-09-24","to":"2026-10-07","cells":[{"issue":214808,"date":"2026-09-24","hours":2}]}',
     "改過的格子一律寫成手動調整分配；有編輯的 issue 起訖兩端貼齊窗內第一個／最後一個有排時數的工作日。",
+    "LawPJ 整包取代分配：有編輯的 issue 只寫回 from～to 內的工作日，範圍外與週末的排定時數會消失。避免方法：from／to 拉到涵蓋整張 issue 的起訖（週末的時數拉範圍也保不住）。",
+    "預覽與 --apply 在 removed 逐日列出會消失的時數；某張在範圍內全清成 0 時改列 unverified（會不會移除沒實測過）。只查到 issue 的起訖為止，過去日子的分配讀不到、不會列出。",
     "--apply 改完起訖會讀回核對：不符或讀不到的那張標 ok: false、分配不寫。分配本身不讀回。",
   ],
   async run(ctx, v) {
@@ -353,8 +356,35 @@ export const ganttSet: Command = {
     }
     const noEstimate = issuesMissingEstimate(issues, edits, window);
     if (noEstimate.length) throw new LawpjError("invalid_input", missingEstimateMessage(noEstimate));
+    // 甘特只回查詢區間內的分配：要列出會消失的日子得另外讀到 issue 的起訖。寫入仍用上面那次讀到的 issues。
+    const editIds = new Set(edits.map((e) => e.issueId));
+    const edited = issues.filter((i) => editIds.has(i.id));
+    const wideFrom = [p.from, ...edited.flatMap((i) => i.startDate ?? [])].sort()[0]!;
+    const wideTo = [p.to, ...edited.flatMap((i) => i.dueDate ?? [])].sort().at(-1)!;
+    const full = wideFrom < p.from || wideTo > p.to ? (await getGantt(c.client, { assigneeId: me.id, from: wideFrom, to: wideTo })).issues : issues;
+    const unsent = unsentAllocations(full, edits, window);
+    const today = todayLocal();
+    // LawPJ 對過去的日子一律回 0 分配，那幾天列不出來
+    const startedEarlier = edited.filter((i) => i.startDate && i.startDate < p.from! && i.startDate < today).map((i) => i.id);
+    const losses = (skipped: number[]) => {
+      const rows = unsent.filter((u) => !skipped.includes(u.issueId));
+      const list = (zeroOnly: boolean) => rows.filter((u) => u.zeroOnly === zeroOnly).map((u) => ({ issue: u.issueId, date: u.date, hours: u.hours }));
+      const removed = list(false);
+      const unverified = list(true);
+      const past = startedEarlier.filter((id) => !skipped.includes(id));
+      const warnings = [
+        ...(removed.length
+          ? ["removed 這些日子在 from～to 之外或是週末，不會寫回，LawPJ 整包取代後排定時數會消失；要保留就把 from／to 拉到涵蓋整張 issue（週末的時數拉範圍也保不住）"]
+          : []),
+        ...(unverified.length
+          ? ["unverified 這些日子不會寫回，而該張在範圍內全清成 0：LawPJ 只收到 0 時會移除還是保留它們，沒有實測過"]
+          : []),
+        ...(past.length ? [`${past.map((id) => `#${id}`).join("、")} 起日早於今天：過去日子的分配讀不到，沒列在清單上`] : []),
+      ];
+      return compact({ removed: removed.length ? removed : undefined, unverified: unverified.length ? unverified : undefined, warnings: warnings.length ? warnings : undefined });
+    };
     if (!bool(v.apply)) {
-      print({ mode: "preview", ...out }, ["確認後同一指令加 --apply 才會寫入"]);
+      print({ mode: "preview", ...out, ...losses([]) }, ["確認後同一指令加 --apply 才會寫入"]);
       return;
     }
     const check = [`先讀回現況確認哪些已寫入：pj-axi gantt get --from ${p.from} --to ${p.to}`];
@@ -363,6 +393,7 @@ export const ganttSet: Command = {
     const applied: Record<string, unknown> = {
       mode: "applied",
       ...out,
+      ...losses(r.skippedIssueIds),
       dateResults: r.dateResults.map((d) => compact({ issue: d.issueId, ok: d.ok, error: d.error })),
     };
     if (r.skippedIssueIds.length) {
