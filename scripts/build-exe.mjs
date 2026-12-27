@@ -50,6 +50,8 @@ execFileSync(process.execPath, ["--build-sea", join(dist, "sea-config.json")], {
 
 // 壓縮檔裡是 pj-axi/ 目錄：目錄名要與 skill 名稱相同，解壓到 skills 目錄就能用
 cpSync(join(root, "skill"), join(dist, "skill", "pj-axi"), { recursive: true });
+// README 第 7 步裝完會印這一行。只用 ASCII：Windows PowerShell 5.1 的 Get-Content 讀沒有 BOM 的中文是亂碼
+writeFileSync(join(dist, "skill", "pj-axi", "VERSION"), `pj-axi skill v${version} (${commit})\n`);
 // 指名 Windows 內建的 bsdtar（能寫 zip）；PATH 上可能先找到 Git 的 GNU tar
 execFileSync(join(process.env.SystemRoot, "System32", "tar.exe"), ["-a", "-cf", join(dist, "pj-axi-skill.zip"), "-C", join(dist, "skill"), "pj-axi"], { stdio: "inherit" });
 

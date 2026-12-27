@@ -30,13 +30,16 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 4. **加進 PATH**：開始功能表搜尋「編輯您的帳戶的環境變數」→ 選 `Path` →「編輯」→「新增」，填 `%LOCALAPPDATA%\Programs\pj-axi`，按確定。
 5. **設定 API key**：到 LawPJ 的「我的帳戶」頁，在右側取得 API key（40 字元）。開始功能表搜尋「編輯您的帳戶的環境變數」→ 上半部的使用者變數按「新增」，名稱填 `LAWPJ_API_KEY`，值貼上金鑰，按確定。不要把金鑰打在命令列（會留在命令歷史）。
 6. **檢查**：**重開終端機**，執行 `pj-axi doctor`。逐項列出 Node 版本（執行檔顯示它內含的版本）、pj-axi 版本、金鑰、網址、連線與身分。每一列都是 `ok` 就裝好了；`fail` 的那一列附處理方式。
-7. **裝 Claude Code skill**（不用 Claude Code 就略過）：從第 1 步的 Release 頁下載 `pj-axi-skill.zip`，在 PowerShell 執行下面這行，再重開 Claude Code，輸入 `/pj-axi`：
+7. **裝 Claude Code skill**（不用 Claude Code 就略過）：從第 1 步的 Release 頁下載 `pj-axi-skill.zip`，在 PowerShell 貼上下面這一行執行（安裝與更新都是這一行），再重開 Claude Code，輸入 `/pj-axi`：
 
    ```
-   Expand-Archive -Force "$HOME\Downloads\pj-axi-skill.zip" -DestinationPath "$HOME\.claude\skills"
+   & { $ErrorActionPreference='Stop'; $s="$HOME\.claude\skills"; $d="$s\pj-axi"; $z=Get-ChildItem "$HOME\Downloads\pj-axi-skill*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; if (-not $z) { throw '下載資料夾裡沒有 pj-axi-skill*.zip' }; $o=Get-Item $d -Force -ErrorAction Ignore; if ($o.LinkType) { throw "$d 是連結（從原始碼安裝的），沒有改動任何檔案" }; if ($o) { Remove-Item $d -Recurse -Force }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($z.FullName, $s); "已安裝 $($z.Name)"; Get-Content "$d\VERSION" -ErrorAction Ignore }
    ```
 
-   有公司的 `inforce` plugin 時，把 `-DestinationPath` 換成該 plugin 的 skills 目錄，指令名稱是 `/inforce:pj-axi`。
+   - 下載資料夾裡有好幾個（`pj-axi-skill (1).zip`…）時，用修改時間最新的那一個，並印出檔名。
+   - 舊的 `pj-axi` 目錄會**整個刪掉**再解壓，自己加在裡面的檔不會留著。`pj-axi` 是連結（從原始碼安裝）時不動任何檔案，直接報錯。
+   - 最後一行是 skill 的版號，應該和 `pj-axi --version` 一致。v0.2.1 的壓縮檔沒有版號，不會印。
+   - 有公司的 `inforce` plugin 時，把指令裡的 `$HOME\.claude\skills` 換成該 plugin 的 skills 目錄，指令名稱是 `/inforce:pj-axi`。
 
 原本從原始碼裝過的人，先執行 `pnpm remove -g @inforce/pj-axi`，並在檔案總管刪掉 skills 目錄裡的 `pj-axi` 連結，否則會用到舊的那一份。
 
@@ -146,6 +149,8 @@ pj-axi ref activities                 # 登工時一定要指定活動
 ## 更新
 
 `pj-axi --version` 顯示目前的版號與 git commit，每版改了什麼見 [CHANGELOG.md](CHANGELOG.md)。同事一律跟**發版標籤**更新：只會拿到已發版的改動，main 上還沒發版的修正要等下一版。
+
+**這份 README 寫的是 main**，可能提到還沒發版的功能。已發版的內容看該版標籤的 README：在 GitHub 的分支選單切到 Tags，選 `v<版號>`。
 
 **執行檔**：到[最新版 Release](https://github.com/ZZ0075-Inforce/pj-axi/releases/latest) 下載新的 `pj-axi.exe` 蓋掉舊檔，再照「安裝」第 3 步解除封鎖，跑 `pj-axi doctor`。有裝 skill 的再做第 7 步。[Releases](https://github.com/ZZ0075-Inforce/pj-axi/releases) 放版本說明；v0.2.1 起附 `pj-axi.exe` 與 `pj-axi-skill.zip`。
 

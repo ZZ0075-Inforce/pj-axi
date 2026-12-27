@@ -7,7 +7,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -81,6 +81,15 @@ describe.skipIf(!source)("pj-axi.exe", () => {
     expect(out).toContain(`version: ${pkg.version}`);
     // TOON 會替全是數字的短碼加引號
     expect(out).toMatch(new RegExp(`^commit: "?${head}"?$`, "m"));
+  });
+
+  // 需求出處：裝完 skill 看得出是哪一版
+  it("同時打包的 skill 壓縮檔寫著同一個版號與 commit", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
+    const head = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    const zip = join(dirname(resolve(root, source!)), "pj-axi-skill.zip");
+    const text = execFileSync(join(process.env.SystemRoot!, "System32", "tar.exe"), ["-xOf", zip, "pj-axi/VERSION"], { encoding: "utf8" });
+    expect(text).toBe(`pj-axi skill v${pkg.version} (${head})\n`);
   });
 
   it("doctor 全部 ok，Node 版本標示為執行檔內含", async () => {
