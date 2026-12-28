@@ -1,4 +1,4 @@
-// 四條寫入路徑的送出內容逐欄比對：登工時、討論模式上傳、建單、更新。
+// 四條寫入路徑的送出內容逐欄比對：登工時、討論模式上傳、建單、更新（含讀回比對）。
 // 每個期望值都是寫死的字面值，整個 JSON body 用 toEqual 比，多欄或少欄都會失敗。
 // 只看假伺服器收到的請求，不連 LawPJ。
 
@@ -6,11 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyCreatePlan,
   applyUpdates,
+  attachToIssue,
   createClient,
   createTimeEntry,
   planUpload,
+  uploadBytes,
   uploadToIssue,
   validateCreatePlan,
+  validateUpdatePlan,
 } from "../src/core/index.ts";
 import { createdIssue, fakeFetch } from "./fake-fetch.ts";
 
@@ -91,7 +94,58 @@ describe("送出內容逐欄比對", () => {
     });
   });
 
+  describe("兩個檔的位元組與檔名", () => {
+    it("uploadBytes 各自把原位元組與檔名送到 /uploads.json；attachToIssue 的 token 與檔名、content_type 逐一配對", async () => {
+      const { fetch, calls } = fakeFetch({
+        "POST /uploads.json": (call) => ({
+          status: 201,
+          body: { upload: { token: call.query.get("filename") === "a.png" ? "tok-a" : "tok-b" } },
+        }),
+        "PUT /issues/5.json": { status: 204 },
+      });
+      const client = createClient({ apiKey: "k", fetch });
+      const a = await uploadBytes(client, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]), "a.png");
+      const b = await uploadBytes(client, new TextEncoder().encode("會議紀錄 v2"), "b.pdf");
+      const posts = calls.filter((c) => c.path === "/uploads.json");
+      expect(posts.map((c) => c.query.get("filename"))).toEqual(["a.png", "b.pdf"]);
+      expect(Array.from(posts[0].init.body as Uint8Array)).toEqual([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+      expect(Array.from(posts[1].init.body as Uint8Array)).toEqual([0xe6, 0x9c, 0x83, 0xe8, 0xad, 0xb0, 0xe7, 0xb4, 0x80, 0xe9, 0x8c, 0x84, 0x20, 0x76, 0x32]);
+      await attachToIssue(client, 5, [a, b]);
+      expect(bodyOf(calls.find((c) => c.method === "PUT"))).toEqual({
+        issue: {
+          uploads: [
+            { token: "tok-a", filename: "a.png", content_type: "image/png" },
+            { token: "tok-b", filename: "b.pdf", content_type: "application/pdf" },
+          ],
+        },
+      });
+    });
+  });
+
   describe("建單", () => {
+    it("概述與指派對象：plan 的 description 進 POST，指定的 assigned_to_id 蓋過預設指派 651", async () => {
+      const { fetch, calls } = fakeFetch({
+        "POST /issues.json": (call) => createdIssue(call, 200),
+      });
+      const plan = validateCreatePlan({
+        mode: "issue",
+        key: 50,
+        tree: [{ subject: "新增檢核表", description: "依第三章填寫", assigned_to_id: 702 }],
+      });
+      const target = { projectId: 7, projectName: "P", trackerId: 5, trackerName: "任務", parentIssueId: 50, defaultAssigneeId: 651 };
+      await applyCreatePlan(createClient({ apiKey: "k", fetch }), plan, target);
+      expect(bodyOf(calls.find((c) => c.method === "POST"))).toEqual({
+        issue: {
+          subject: "新增檢核表",
+          description: "依第三章填寫",
+          project_id: 7,
+          tracker_id: 5,
+          assigned_to_id: 702,
+          parent_issue_id: 50,
+        },
+      });
+    });
+
     it("子任務：每張送出的欄位都照樹狀設定，parent_issue_id 串到上一層新建的 issue", async () => {
       let next = 100;
       const { fetch, calls } = fakeFetch({
@@ -154,6 +208,36 @@ describe("送出內容逐欄比對", () => {
           start_date: "2026-09-28",
           due_date: "2026-10-02",
         },
+      });
+    });
+
+    it("日期先經 validateUpdatePlan 再送出：開始日與完成日各自送出，不互換", async () => {
+      const { targets } = validateUpdatePlan({
+        targets: [{ key: 7, start_date: "2026-10-01", due_date: "2026-10-05" }],
+      });
+      const { fetch, calls } = fakeFetch({
+        "PUT /issues/7.json": { status: 204 },
+        "GET /issues/7.json": { body: { issue: { id: 7, start_date: "2026-10-01", due_date: "2026-10-05" } } },
+      });
+      await applyUpdates(createClient({ apiKey: "k", fetch }), targets);
+      expect(bodyOf(calls.find((c) => c.method === "PUT"))).toEqual({
+        issue: { start_date: "2026-10-01", due_date: "2026-10-05" },
+      });
+    });
+
+    describe("讀回不符", () => {
+      it.each([
+        { field: "assigned_to_id", fields: { assigned_to_id: 702 }, readback: { assigned_to: { id: 651, name: "示範" } } },
+        { field: "done_ratio", fields: { done_ratio: 40 }, readback: { done_ratio: 30 } },
+        { field: "estimated_hours", fields: { estimated_hours: 6 }, readback: { estimated_hours: 4 } },
+        { field: "description", fields: { description: "新概述" }, readback: { description: "舊概述" } },
+      ])("$field 讀回和送出不同：列進 notApplied，結果不是 ok", async ({ fields, readback }) => {
+        const { fetch } = fakeFetch({
+          "PUT /issues/7.json": { status: 204 },
+          "GET /issues/7.json": { body: { issue: { id: 7, subject: "標題", ...readback } } },
+        });
+        const { results } = await applyUpdates(createClient({ apiKey: "k", fetch }), [{ key: 7, fields }]);
+        expect(results[0]).toMatchObject({ ok: false, notApplied: [Object.keys(fields)[0]] });
       });
     });
 
