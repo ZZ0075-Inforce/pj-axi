@@ -5,12 +5,13 @@
 // （「任務」新建立(1)→已結束(5) 被忽略；→已解決(3)、→已撤銷(10) 可以）。所以 PUT 成功不等於
 // 欄位生效，applyUpdates 一律讀回比對，沒生效的列進 notApplied。
 //
-// 概述有兩種寫法：description＝整段取代；description_append＝以統一小標題（description.ts）
+// 概述有兩種寫法：description＝整段取代（要帶取文時的 description_base，和剛讀到的概述不同就不送；
+// LawPJ 沒有 lock_version，重讀到送出之間仍有很短的空窗）；description_append＝以統一小標題（description.ts）
 // 附加到最下方、不動原文——apply 時才讀最新概述接上，讀回核對原文開頭。
 
 import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, UNVERIFIED_WRITE } from "./client.ts";
 import { isDate, todayLocal } from "./dates.ts";
-import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
+import { appendLanded, appendToDescription, buildAppendBlock, descriptionBase } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
 import { badValue, rejectUnknownKeys, toNumber } from "./plan.ts";
 import { assignableNames, findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
@@ -47,7 +48,8 @@ export type UpdateFields = {
   description_append?: string;
 };
 
-export type ValidUpdate = { key: number; fields: UpdateFields };
+/** `descriptionBase` 只拿來核對，不送給 LawPJ，所以不在 `fields` 裡。 */
+export type ValidUpdate = { key: number; fields: UpdateFields; descriptionBase?: string };
 
 /** 驗證更新用 plan（純函式）：每筆要有 key 且至少一個可改欄位；不認得的鍵或格式錯就整份擋下。 */
 export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[] } {
@@ -61,7 +63,7 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[] } {
     const key = toNumber(typeof t.key === "string" ? t.key.replace("#", "") : t.key);
     const valid = Number.isInteger(key) && key > 0;
     // 先查鍵名：key 打錯時，指出打錯的字比「key 要是 issue 編號」有用
-    rejectUnknownKeys(valid ? `#${key} ` : `targets[${i}] `, t, ["key", ...UPDATE_FIELDS]);
+    rejectUnknownKeys(valid ? `#${key} ` : `targets[${i}] `, t, ["key", ...UPDATE_FIELDS, "description_base"]);
     if (!valid) throw badValue(`targets[${i}] 的 key`, " issue 編號", t.key);
     const fields: UpdateFields = {};
     // 明確給了空值＝想清空；略過它再回 ok，呼叫端會以為清掉了
@@ -111,10 +113,17 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[] } {
       }
       fields.description_append = append.trim();
     }
+    const base = t.description_base;
+    if (base !== undefined) {
+      if (typeof base !== "string" || !base.trim()) throw badValue(`#${key} 的 description_base`, "字串", base);
+      if (fields.description === undefined) {
+        throw new LawpjError("invalid_input", `#${key} 的 description_base 只和 description（整段取代）一起用`);
+      }
+    }
     if (Object.keys(fields).length === 0) {
       throw new LawpjError("invalid_input", `#${key} 沒有任何可更新的欄位（可用：${UPDATE_FIELDS.join(", ")}）`);
     }
-    return { key, fields };
+    return { key, fields, descriptionBase: base?.trim() };
   });
   return { targets };
 }
@@ -157,6 +166,16 @@ async function loginFor(client: Client, targets: ValidUpdate[]): Promise<string>
   return targets.some((t) => t.fields.description_append !== undefined) ? (await currentUser(client)).login : "";
 }
 
+/** 整段取代前核對取文時的概述還在。訊息不給現在的指紋：照抄就能蓋掉沒看過的內容。 */
+function checkDescriptionBase(t: ValidUpdate, current: string): void {
+  if (t.fields.description === undefined) return;
+  if (t.descriptionBase === undefined ? !current.trim() : t.descriptionBase === descriptionBase(current)) return;
+  const why = t.descriptionBase === undefined ? "整段取代概述要帶 description_base" : "的概述在取文之後被改過（或 description_base 不對）";
+  throw new LawpjError("invalid_input", `#${t.key} ${why}，沒有送出`, {
+    hint: `用 pj-axi issue get ${t.key} --full 重新取回全文與 description_base，在最新的全文上改好再送。`,
+  });
+}
+
 const appendBlock = (login: string, text: string) => buildAppendBlock({ date: todayLocal(), login, parts: [text] });
 
 /**
@@ -175,6 +194,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
   const out: UpdatePreview[] = [];
   for (const t of targets) {
     const issue = await getIssue(client, t.key);
+    checkDescriptionBase(t, issue.description);
     const after: UpdatePreview["after"] = {};
     if (t.fields.status_id !== undefined) {
       const s = statuses.find((x) => x.id === t.fields.status_id);
@@ -316,6 +336,9 @@ export async function applyUpdates(
         const expected = appendToDescription(original, appendBlock(login, description_append));
         payload = { ...rest, description: expected };
         append = { original, expected };
+      } else if (t.fields.description !== undefined) {
+        // 預覽讀過之後可能又被改了；批次越長，離預覽那次讀取越久
+        checkDescriptionBase(t, (await getIssue(client, t.key)).description);
       }
       await client.send("PUT", `/issues/${t.key}.json`, { issue: payload });
     } catch (e) {

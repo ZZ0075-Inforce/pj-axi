@@ -231,9 +231,14 @@ describe("update", () => {
 
   // 實測：workflow 不允許的 status_id 回 2xx、靜默忽略，notes 照寫
   it("PUT 成功但讀回沒變的欄位列進 notApplied、ok: false", async () => {
+    // 原本概述空白（整段取代不用帶 description_base），寫入後伺服器存成 CRLF
+    let stored = "";
     const { fetch, calls } = fakeFetch({
-      "PUT /issues/7.json": { status: 204 },
-      "GET /issues/7.json": {
+      "PUT /issues/7.json": () => {
+        stored = "新概述\r\n第二行";
+        return { status: 204 };
+      },
+      "GET /issues/7.json": () => ({
         body: {
           issue: {
             id: 7,
@@ -241,10 +246,10 @@ describe("update", () => {
             project: { id: 1, name: "P" },
             tracker: { id: 5, name: "任務" },
             status: { id: 1, name: "新建立" },
-            description: "新概述\r\n第二行",
+            description: stored,
           },
         },
-      },
+      }),
     });
     const client = createClient({ apiKey: "k", fetch });
     const { results, summary } = await applyUpdates(client, [

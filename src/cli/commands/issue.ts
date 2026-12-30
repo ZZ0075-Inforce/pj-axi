@@ -9,6 +9,7 @@ import {
   applyUpdates,
   assignableNames,
   type Client,
+  descriptionBase,
   formatLocal,
   type CreateResult,
   getIssue,
@@ -59,7 +60,7 @@ import {
   str,
 } from "../command.ts";
 import { readJson, readText } from "../context.ts";
-import { compact, print, truncate, UsageError, writeProgress } from "../output.ts";
+import { compact, maskText, print, truncate, UsageError, writeProgress } from "../output.ts";
 import { headingText, HTML_NOTE, HTML_OPTION, type PreviewItem, writePreviewPage } from "../preview-page.ts";
 
 const LIST_EXTRA_FIELDS = ["tracker", "assignee", "start", "due", "estimated", "spent", "updated", "parent", "url"];
@@ -135,6 +136,7 @@ export const issueGet: Command = {
     "描述空白是常態：需求主體在需求單正本（pj-axi project docs <需求單號>）。",
     "--journals 只列有文字的討論；--details 另列「只改欄位」的變更（old→new），看規格怎麼演變用它。",
     "討論已依時間正序排好（原始 API 不是正序）。",
+    "description_base 是概述的指紋，issue update 整段取代概述時要帶；概述被截斷時不印（加 --full），空白時也不印。",
     "有關聯時列在 relations：id 是關聯編號，type 是從這張單看出去的類型，issue 是對方。",
   ],
   async run(ctx, v, pos) {
@@ -145,6 +147,9 @@ export const issueGet: Command = {
     if (bool(v.attachments)) include.push("attachments");
     if (bool(v.children)) include.push("children");
     const i = await getIssue(ctx().client, id, include);
+    const description = truncate(i.description, 600, full);
+    // 只看到一部分就拿得到指紋的話，整段取代會蓋掉沒看過的後半段
+    const shownWhole = description === maskText(i.description);
     const out: Record<string, unknown> = {
       issue: compact({
         id: i.id,
@@ -163,7 +168,8 @@ export const issueGet: Command = {
         done: i.doneRatio,
         updated: formatLocal(i.updatedOn),
         url: i.url,
-        description: i.description ? truncate(i.description, 600, full) : "（空白——需求主體多半在需求單正本）",
+        description: i.description ? description : "（空白——需求主體多半在需求單正本）",
+        description_base: i.description.trim() && shownWhole ? descriptionBase(i.description) : undefined,
       }),
     };
     const relations = relationsOf(i);
@@ -509,6 +515,8 @@ export const issueUpdate: Command = {
     "可改欄位：subject（標題）, notes, status_id, priority_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
     "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
     "description（概述）是整段取代、不是追加；要保留原文就先 issue get --full 取回再改。兩者不能同時給。",
+    "整段取代要在同一筆帶 description_base（取文時 issue get 印的值）；預覽與 --apply 都和剛讀到的概述比對，改過或沒帶就整批不送。概述原本空白時不用帶。重讀到送出之間仍有很短的空窗。",
+    "任何 plan 的文字含 pj-axi 的截斷標記（…（已截斷，共 N 字…））都直接報錯。",
     "任何欄位都不支援清空：給空字串或 null 直接報錯，不改的欄位整個拿掉。",
     "--apply 後會讀回比對：伺服器回成功但欄位沒變（workflow 不允許的狀態會被靜默忽略）列在 notApplied、ok: false。",
     "討論送出後收不回（LawPJ 的 API 不給改、不給刪討論，要刪只能由本人到網頁操作）；狀態轉換受 workflow 限制，被拒（422）就原樣回報，不要自己換狀態重試。",
