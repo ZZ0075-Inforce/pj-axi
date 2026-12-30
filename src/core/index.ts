@@ -17,3 +17,4 @@ export * from "./milestones.ts";
 export * from "./update.ts";
 export * from "./worklog.ts";
 export * from "./resolve.ts";
+export * from "./relations.ts";

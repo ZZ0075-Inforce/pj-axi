@@ -128,6 +128,16 @@ pj-axi upload <issue> <檔案> [--to notes|description] [--notes-file <文字檔
 - 使用者沒指定位置時，**預設 `description`**；只有明確說「回覆、留言、討論、回給測試人員」才用 `notes`。拿不準就問。
 - 一樣先不帶 `--apply` 預覽（`descriptionBlock` 或 `notes` 欄）→ 確認 → `--apply`。
 
+## 相關任務（關聯）
+
+用 `pj-axi issue relate <id> <相關 id>...`／`issue unrelate <id> <相關 id>...`，不用組 plan。一樣走**確認閘**：先預覽、把表格完整呈現、確認後同一指令加 `--apply`。
+
+- 使用者給的若是關鍵字或標題而不是編號，查到後先讓使用者認過是哪一張，不要自己挑。
+- **只處理「相關」**。使用者說的是「重複」「被阻擋」「先後／前置」時，告訴他們要到 LawPJ 網頁設定，不要改用「相關」代替。
+- `send` 欄「不送」的照原因回報。已經有別的類型的關聯時，不要先移除再加「相關」。
+- `unrelate` 的預覽有 `warnings`（不是使用者本人加的）時，先把是誰加的講清楚再問。
+- 每加一筆或移除一筆，兩邊的單各多一筆變更紀錄，刪不掉。只加關聯不會讓這張出現在 `time touched`。
+
 ## 「關掉」issue 怎麼做
 
 issue 刪不掉。要收掉一張 issue 就是**改成 `isClosed: true` 的狀態**——`pj-axi ref statuses --issue <id>` 的 `isClosed` 欄看得出這張能轉的哪些是已關閉類。

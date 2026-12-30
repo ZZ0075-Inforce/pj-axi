@@ -20,6 +20,18 @@
 | `issue update` 改狀態 | **workflow 不允許的 `status_id` 回 2xx 但靜默忽略**，同一次的 notes 照寫（「任務」新建立→已結束被忽略；→已解決、→已撤銷可以）。所以 `applyUpdates` 一律讀回比對，沒生效的欄位列在 `notApplied`、`ok: false` |
 | 改／刪討論（PUT `/journals/:id.json`，2026-12-15） | **401，API key 不能用**，所以 pj-axi 沒有刪討論的指令。用不存在的編號 999999999 送 `{"journal":{"notes":""}}` 測的：有收 API key 的話應該回 404（同一把 key 讀 `/issues/999999999.json` 就是 404）。與標準 Redmine 一致：4.0 的 `journals#update` 不收 API key，5.0 起才收（Feature #10171）。標準 Redmine 清空討論時，該筆沒有欄位變更才整筆消失，有的話只剩變更紀錄；**LawPJ 網頁有「編輯」「刪除」**（自己的討論旁的設定選單；刪除鈕送的就是 PUT `/journals/:id?journal[notes]=`，認網頁登入），使用者實際按過：#214808 的 963922 文字清空、因為同筆有欄位變更所以 journal 還在，issue 的 `updated_on` 不變。同樣的請求改帶 API key 也不行（都用編號 999999999 測）：`.json`／`.xml`／Basic auth 是 401；照網頁的寫法（不帶副檔名或 `.js`）先因缺 CSRF token 回 422，補上有效的 token 再帶 key 仍是 401。改用網頁登入身分（autologin cookie）來刪的做法考慮過，使用者決定不做（2026-12-15），要刪就到網頁按。LawPJ 升到 5.0 以上再重測 |
 
+## 關聯（2026-12-30，測試單 #214866、#214859，API key）
+
+| 動作 | 結果 |
+|---|---|
+| `POST /issues/214866/relations.json`，body `{"relation":{"issue_to_id":214859,"relation_type":"relates"}}` | 201。回應的 **`id` 是 `null`**，`issue_id`／`issue_to_id` 照送出的方向；要拿關聯編號得讀回 |
+| 讀回（`/issues/:id/relations.json` 或 `include=relations`） | 兩張都看得到同一筆；「相關」存成**編號小的在前**（`issue_id` 214859），不代表方向 |
+| `DELETE /relations/<id>.json` | 200、空內容。兩張讀回 0 筆 |
+| 變更紀錄 | 每加一次、移除一次，兩張各多一筆（`property: relation`、`name: relates`；新增看 `new_value`、移除看 `old_value`，值是對方編號），刪不掉 |
+| `updated_on` | 兩張都**沒有變**。所以只加關聯的單，`time touched` 不會列出 |
+
+沒實測：「相關」以外的類型（`issue relate`／`unrelate` 因此只處理「相關」）、會不會寄通知信。Redmine 原始碼裡「先後」會改後面那張單的起訖日，移除後不會改回。
+
 甘特寫入的三個坑（都已封進 core，改之前先讀 `src/core/planner.ts` 的 `allocationWrites`／`issuesMissingEstimate`）：
 
 1. **欄位是 `issue_id`，不是 `id`**。送錯鍵名伺服器照樣回 200、靜默忽略。
@@ -40,7 +52,7 @@
 | 端點 | 結果 |
 |---|---|
 | `/issues/:id.json?include=children` | 有，回子任務清單 |
-| `include=relations` | 沒有關聯時整個鍵不出現；`/issues/:id/relations.json` 可讀（空陣列） |
+| `include=relations` | 沒有關聯時整個鍵不出現；`/issues/:id/relations.json` 可讀（空陣列）。寫入見上方「關聯」 |
 | `include=watchers` | **不回**（鍵不出現，權限不足或未開放）；`/issues/:id/watchers.json` 404（Redmine 本來就沒有這個 GET） |
 | `include=changesets` | 有鍵（空陣列） |
 | `include=allowed_statuses` | 不支援（Redmine 5 才有）；改用下方 Easy 的 `allowed_issue_statuses` |
