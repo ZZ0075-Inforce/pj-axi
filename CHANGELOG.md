@@ -2,6 +2,35 @@
 
 每個版本是一個 git tag `v<版號>`，CLI 與 `skill/` 同版發布。格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 
+## v0.4.0（2026-12-30）
+
+v0.3.0 之後併入 main 的改動。執行檔與 skill 壓縮檔一起更新。
+
+**本版會改變既有行為的項目**：
+
+1. `issue update` 與 `issue create` 的 plan 寫錯欄位或格式時整批不送、一張都不建：不認得的鍵、非整數的編號、壞日期、非正數的預估、非字串的文字欄位都回 `invalid_input`，訊息寫出位置與收到的值；不認得的鍵另列可用欄位。選填欄位的空字串與 null 照舊當沒填。
+2. `issue create` 的 subject 或 description 給物件或陣列時整批不送（以前會建成 `[object Object]`，而且 issue 刪不掉）；subject 為空回「缺少 subject」。
+3. `issue update` 用 `description` 整段取代概述時，plan 要帶上 `issue get` 印出的 `description_base`；沒帶、或概述已被別人改過就整批不送。概述原本空白時不用帶。plan 的文字含 pj-axi 的截斷標記時回 `invalid_input`。
+4. `issue create` 遇到目標底下已有同名的單，預覽會列出它們，`--apply` 回 `invalid_input`、一張都不建。確定要建，加 `--allow-duplicate`。查詢失敗時寫明「沒有檢查同名」，仍可建立。
+5. `issue resolve --apply` 只送預覽列過的單，預覽之後才指派進來的 issue 不會被一起改成已解決。新增 `--only`，預覽印出的完整指令會帶上它；清單或 `--except` 的編號對不上時整批不送。不帶 `--only` 的用法照舊。
+6. `issue get` 的開立人員與指派對象、`issue update` 預覽（含 `--html`）的新指派對象改印「名稱 (編號)」。照舊的文字比對若依賴只有名字的輸出，會受影響。
+7. 讀回應時斷線，寫入回報「結果不明」，不再當成一般失敗而繼續送。逾時改由 client 統一管理：預設 30 秒，上傳與下載 120 秒。
+8. 「相關」任務功能（`issue relate`、`issue unrelate`）只在假伺服器上驗證過；真的 LawPJ 成員清單是否含全部可指派對象，尚未確認。
+
+### 新增
+
+- `issue get` 直接列出關聯的任務：類型、對方標題、狀態與專案。
+- `issue relate`、`issue unrelate`：預設只預覽，加 `--apply` 才寫入並讀回核對；只新增與移除「相關」類型。
+- `issue create`、`issue update`、`upload` 的預覽加 `--html <檔>`：產生照 LawPJ 網頁顯示的預覽檔，只讀不寫。並列出送出後會破圖、不會變連結、會被吃掉的文字。
+- `time create` 的預覽列出當天已登時數，並提醒已登過、內容相同的一筆（會列出它的編號）；查不到當天工時就寫明沒查到，不當成 0。
+
+### 修正
+
+- `issue create` 與 `issue update` 的批次預覽一次查標題、同時查多張，寫入仍逐筆送出；清單少了哪一張就回 `not_found` 並列出編號。
+- `issue get` 與更新預覽的人員併列使用者編號，skill 交還開立人員時直接用 author 括號內的編號。
+- AGENTS.md 補上改 core 行為時的 SlimeKit 驗證規則。
+- 測試逐欄比對送到假伺服器的內容（上傳位元組與檔名、建單的概述與指派、更新的開始日與完成日、讀回不符的欄位）。
+
 ## v0.3.0（2026-12-27）
 
 v0.2.1 之後併入 main 的改動。執行檔與 skill 壓縮檔一起更新。
