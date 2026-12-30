@@ -47,7 +47,7 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 1. `pj-axi time touched [--date <日期|today>]`：當天我動過的 issue（有我的變更紀錄或我建的；只登工時不算），附當天已登時數與每張我最近一筆工時的活動／備註（`lastActivity`／`lastComments`），登工時就沿用。
 2. 時數問使用者，不要自己估；`time touched` 沒列到的單照使用者說的加。
-3. 組 `pj-axi time create --plan` 的 plan（格式見 `--help`），照**確認閘**預覽→確認→`--apply`。
+3. 組 `pj-axi time create --plan` 的 plan（格式見 `--help`），照**確認閘**預覽→確認→`--apply`。預覽有 `warnings`（疑似重複登，或沒查到當天已登時數）時，先給使用者看，由使用者決定要不要登。
 4. 有失敗時：**成功的幾筆已經登入，整份 plan 重跑會重複登工時**。照 `help[]` 查 plan 裡那幾天的工時，只把失敗與未送出的重組成新 plan；`結果不明` 那筆照「疑難排解」先查。
 
 ## 名詞定義（務必先記，這是過去最常踩的雷）

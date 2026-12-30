@@ -31,6 +31,9 @@ import {
   isDate,
   issueSubjects,
   isUnknownOutcome,
+  roundHours,
+  type Client,
+  type NewTimeEntry,
   HELD_BACK,
   UNKNOWN_WAIT,
   needsCheck,
@@ -123,6 +126,37 @@ export const timeTouched: Command = {
   },
 };
 
+/**
+ * 送出前拿本人已登的工時對照 plan：每天的合計，以及和已登那筆完全相同的提醒。
+ * 只提醒、不擋（同一天在同一張單登兩筆是合理的），所以查詢失敗也不能讓指令失敗。
+ */
+async function loggedCheck(client: Client, me: () => Promise<{ id: number }>, entries: NewTimeEntry[]) {
+  const dates = [...new Set(entries.map((e) => e.spentOn))].sort();
+  let logged: Awaited<ReturnType<typeof listTimeEntries>>["entries"] | undefined;
+  const warnings: string[] = [];
+  try {
+    ({ entries: logged } = await listTimeEntries(client, { userId: (await me()).id, from: dates[0], to: dates.at(-1) }));
+  } catch (err) {
+    warnings.push(`沒查到當天已登時數，也沒有比對是否重複登：${(err as Error).message}`);
+  }
+  const days = dates.map((date) => {
+    const adding = roundHours(entries.reduce((s, e) => (e.spentOn === date ? s + e.hours : s), 0));
+    // 沒查到時不能填 0：使用者會以為那天還沒登過
+    if (!logged) return { date, logged: "沒查到", adding, total: "沒查到" };
+    const before = roundHours(logged.reduce((s, t) => (t.spentOn === date ? s + t.hours : s), 0));
+    return { date, logged: before, adding, total: roundHours(before + adding) };
+  });
+  entries.forEach((e, i) => {
+    const same = (logged ?? []).filter(
+      (t) => t.spentOn === e.spentOn && t.issueId === e.issueId && roundHours(t.hours) === e.hours && t.activity.id === e.activityId,
+    );
+    if (same.length === 0) return;
+    const ids = same.map((t) => `#${t.id}`).join("、");
+    warnings.push(`第 ${i + 1} 筆（${e.spentOn} issue ${e.issueId} ${e.hours}h）和已登的工時 ${ids} 同日期、issue、時數與活動，確認不是重複登`);
+  });
+  return { days, warnings };
+}
+
 export const timeCreate: Command = {
   name: "time create",
   summary: "依 plan 登工時（預設只預覽，--apply 才寫入）",
@@ -131,6 +165,7 @@ export const timeCreate: Command = {
   notes: [
     'plan：{"entries":[{"issue_id":214808,"hours":1.5,"activity_id":9,"comments":"單元測試","spent_on":"2026-09-23"}]}',
     "activity_id 必填（LawPJ 沒有預設活動）：pj-axi ref activities。",
+    "預覽的 days 是每天本人已登、這次與合計；已登過日期、issue、時數、活動都相同的一筆時列在 warnings（--apply 也印）。只提醒，不擋。",
   ],
   async run(ctx, v) {
     const planPath = str(v.plan);
@@ -149,9 +184,12 @@ export const timeCreate: Command = {
     const subjects = new Map<number, string>();
     for (const id of new Set(entries.map((e) => e.issueId))) subjects.set(id, (await getIssue(c.client, id)).subject);
     const rows = entries.map((e) => ({ date: e.spentOn, issue: e.issueId, subject: subjects.get(e.issueId) ?? "", hours: e.hours, activity: actName(e.activityId), comments: e.comments }));
-    const total = Math.round(entries.reduce((s, e) => s + e.hours, 0) * 100) / 100;
+    const total = roundHours(entries.reduce((s, e) => s + e.hours, 0));
+    // 要在寫入前查：寫完才查，剛登的這幾筆會被當成重複
+    const { days, warnings } = await loggedCheck(c.client, c.me, entries);
+    const warned = warnings.length ? { warnings } : {};
     if (!bool(v.apply)) {
-      print({ mode: "preview", count: rows.length, totalHours: total, entries: rows }, ["確認後同一指令加 --apply 才會登"]);
+      print({ mode: "preview", count: rows.length, totalHours: total, entries: rows, days, ...warned }, ["確認後同一指令加 --apply 才會登"]);
       return;
     }
     const results: Record<string, unknown>[] = [];
@@ -188,7 +226,7 @@ export const timeCreate: Command = {
     const help = unknown.size
       ? [...[...unknown].map((d) => `先查當天工時：${lookup(d)}`), UNKNOWN_WAIT, resend]
       : [...(fail ? [resend] : []), ...dates.map((d) => `查工時：${lookup(d)}`)];
-    print({ mode: "applied", summary: { ok: entries.length - fail, fail, total: entries.length }, results }, help);
+    print({ mode: "applied", summary: { ok: entries.length - fail, fail, total: entries.length }, results, ...warned }, help);
     if (fail) process.exitCode = 1;
   },
 };
