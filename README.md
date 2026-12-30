@@ -109,6 +109,16 @@ pj-axi time create --plan entries.json --apply    # 送出
 { "targets": [ { "key": 210459, "notes": "已修正，麻煩重測", "status_id": 6, "assigned_to_id": 123 } ] }
 ```
 
+加 `--html <檔>` 會另外產生一個網頁檔，照 LawPJ 網頁的樣子顯示要寫入的概述與討論（含嵌圖），用瀏覽器打開就能看；`issue create`、`issue update`、`upload` 可用。
+
+```
+pj-axi issue update --plan plan.json --html preview.html
+```
+
+- 送出後會破圖的嵌圖、不會變成連結的附件、會被吃掉的文字，列在網頁上方與輸出的 `displayWarnings`。
+- 這是本機模擬：程式碼沒有上色，巨集（`{{…}}`）與 wiki 連結（`[[…]]`）不模擬、只提醒。
+- 檔案裡有 issue 內容與附件圖片，看完自行刪除。已存在而且不是 pj-axi 產生的檔案不會被覆寫。
+
 例：相關任務（直接給 issue 編號，不用 plan 檔）
 
 ```

@@ -41,7 +41,7 @@ requirement 模式一定要 `tracker_id`：跑 `pj-axi ref trackers`，把選項
 ## Step 2 — Preview & confirm（硬性閘）
 
 ```
-pj-axi issue create --plan "<plan.json>"
+pj-axi issue create --plan "<plan.json>" --html "<scratchpad>/pj-preview.html"
 ```
 
 指令會解析目標（requirement → 專案名＋id；issue → 父 issue 的專案／tracker／subject）並驗證整棵樹，**不建立任何 issue**。把輸出完整呈現給使用者：`target`（專案、tracker、父 issue）、`tree`（縮排顯示層級與各筆欄位，含指派對象的人名）、`warnings`（被略過的格式錯誤等）。
