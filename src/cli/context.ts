@@ -15,14 +15,9 @@ import {
 
 export type Ctx = { client: Client; me(): Promise<CurrentUser> };
 
-export const TIMEOUT_MS = 30_000;
-export const FILE_TIMEOUT_MS = 120_000;
-/** 附件的上傳（`/uploads.json`）與下載（content_url）要傳整個檔案。 */
-const FILE_URL = /\/uploads\.json|\/attachments\/download\//;
-
 type AbortableFetch = (
   url: string,
-  init?: FetchInit & { signal?: AbortSignal; redirect?: "manual" },
+  init?: Omit<FetchInit, "signal"> & { signal?: AbortSignal; redirect?: "manual" },
 ) => Promise<FetchResponse & { headers?: { get(name: string): string | null } }>;
 
 function timeoutOverride(env: NodeJS.ProcessEnv): number | undefined {
@@ -36,33 +31,17 @@ function timeoutOverride(env: NodeJS.ProcessEnv): number | undefined {
   return ms;
 }
 
-/**
- * 給 fetch 加逾時。內容在這裡就整包讀完：逾時與斷線也可能發生在收到狀態之後，
- * 要從 fetch 丟出去，core 才會歸成 `network`（寫入則是「結果不明」）。
- */
-function withTimeout(base: AbortableFetch, override: number | undefined): FetchLike {
+function manualRedirect(base: AbortableFetch): FetchLike {
   return async (url, init) => {
-    const ms = override ?? (FILE_URL.test(url) ? FILE_TIMEOUT_MS : TIMEOUT_MS);
-    const signal = AbortSignal.timeout(ms);
-    try {
-      // 自動跟隨轉址時，自訂的金鑰標頭（和 307／308 的寫入內容）會一起送到目標主機
-      const res = await base(url, { ...init, signal, redirect: "manual" });
-      // 被拒的回應讀不到內文時，仍以狀態碼回報：伺服器已經明確說沒做
-      const body = await res.arrayBuffer().catch((e: unknown) => {
-        if (!res.ok) return new ArrayBuffer(0);
-        throw e;
-      });
-      return {
-        ok: res.ok,
-        status: res.status,
-        location: res.headers?.get("location") ?? undefined,
-        text: async () => new TextDecoder().decode(body),
-        arrayBuffer: async () => body,
-      };
-    } catch (e) {
-      if (signal.aborted) throw new Error(`逾時（超過 ${ms / 1000} 秒沒有回應）`);
-      throw e;
-    }
+    // 自動跟隨轉址時，自訂的金鑰標頭（和 307／308 的寫入內容）會一起送到目標主機
+    const res = await base(url, { ...init, signal: init?.signal as AbortSignal | undefined, redirect: "manual" });
+    return {
+      ok: res.ok,
+      status: res.status,
+      location: res.headers?.get("location") ?? undefined,
+      text: () => res.text(),
+      arrayBuffer: () => res.arrayBuffer(),
+    };
   };
 }
 
@@ -87,7 +66,12 @@ export function makeCtx(env: NodeJS.ProcessEnv = process.env, fetchImpl: Abortab
       hint: "改成只有主機與路徑的網址，或清掉這個環境變數改用預設網址。",
     });
   }
-  const client = createClient({ apiKey, fetch: withTimeout(fetchImpl, timeoutOverride(env)), baseUrl: env.LAWPJ_BASE_URL });
+  const client = createClient({
+    apiKey,
+    fetch: manualRedirect(fetchImpl),
+    baseUrl: env.LAWPJ_BASE_URL,
+    timeoutMs: timeoutOverride(env),
+  });
   let cached: Promise<CurrentUser> | undefined;
   return { client, me: () => (cached ??= currentUser(client)) };
 }

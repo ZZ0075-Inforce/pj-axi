@@ -7,7 +7,11 @@ export type FetchInit = {
   method?: string;
   headers?: Record<string, string>;
   body?: string | Uint8Array;
+  /** 逾時時中止。不轉傳它的 fetch 只是被放棄等待，底層請求仍在跑。 */
+  signal?: AbortSignalLike;
 };
+
+export type AbortSignalLike = { readonly aborted: boolean };
 
 export type FetchResponse = {
   ok: boolean;
@@ -21,6 +25,10 @@ export type FetchResponse = {
 export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse>;
 
 export const DEFAULT_BASE_URL = "https://lawpj.lawbroker.com.tw";
+/** 每個請求的時限（毫秒），含讀回應內容。 */
+export const TIMEOUT_MS = 30_000;
+/** 上傳（`/uploads.json`）與下載要傳整個檔案。 */
+export const FILE_TIMEOUT_MS = 120_000;
 
 export type LawpjErrorCode =
   | "no_api_key"
@@ -193,13 +201,38 @@ export function extractErrorMessage(status: number, body: string): string {
   return trimmed ? `HTTP ${status} ${trimmed.slice(0, 200)}` : `HTTP ${status}`;
 }
 
-// 型別上 core 沒有 DOM／node，但兩邊的執行環境都有 URL
-const { URL } = globalThis as unknown as { URL: new (url: string, base?: string) => { origin: string } };
+// 型別上 core 沒有 DOM／node，但兩邊的執行環境都有這些
+const runtime = globalThis as unknown as {
+  URL: new (url: string, base?: string) => { origin: string };
+  AbortController: new () => { signal: AbortSignalLike; abort(): void };
+  // 計時器要掛在 globalThis 上呼叫：WebView 裡拆下來呼叫會丟 Illegal invocation
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+};
+
+/** 一次請求的時限，送出和讀內容共用。fetch 不一定理會 signal，所以除了中止，等待的一方也要自己放棄。 */
+function startDeadline(ms: number) {
+  const controller = new runtime.AbortController();
+  let timer: unknown;
+  const expired = new Promise<never>((_, reject) => {
+    timer = runtime.setTimeout(() => {
+      // 先拒絕再中止：中止讓 fetch 丟出的錯誤才不會蓋過逾時訊息
+      reject(new Error(`逾時（超過 ${ms / 1000} 秒沒有回應）`));
+      controller.abort();
+    }, ms);
+  });
+  return {
+    signal: controller.signal,
+    wait: <T>(work: Promise<T>): Promise<T> => Promise.race([work, expired]),
+    abort: () => controller.abort(),
+    clear: () => runtime.clearTimeout(timer),
+  };
+}
 
 /** 解析不了（含沒給 base 的相對值）就回 undefined。 */
 function originOf(url: string, base?: string): string | undefined {
   try {
-    return new URL(url, base).origin;
+    return new runtime.URL(url, base).origin;
   } catch {
     return undefined;
   }
@@ -245,7 +278,16 @@ function errorFor(method: string, path: string, status: number, body: string, wr
   return new LawpjError("http_error", msg, { status, details, hint: hint || undefined });
 }
 
-export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?: string }): Client {
+/** 沒拿到完整回應。`writes`＝這個請求可能已經改到資料。 */
+function networkError(method: string, path: string, e: unknown, writes: boolean): LawpjError {
+  const { text } = networkCause(e);
+  return new LawpjError("network", `${method} ${path} ${writes ? UNKNOWN_OUTCOME : "連線失敗"}：${text}`, {
+    hint: writes ? `${UNKNOWN_HINT}${NETWORK_HINT}` : NETWORK_HINT,
+  });
+}
+
+/** `timeoutMs` 給了就套用到每個請求；不給時一般 `TIMEOUT_MS`、上傳與下載 `FILE_TIMEOUT_MS`。 */
+export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?: string; timeoutMs?: number }): Client {
   const apiKey = opts.apiKey.trim();
   if (!apiKey) throw new LawpjError("no_api_key", "未設定 LawPJ API key", { hint: API_KEY_HINT });
   const baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -267,32 +309,53 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
   }
 
   // writes＝false：非 GET 但不會改到任何看得到的資料（/uploads.json 只是暫存位元組）
-  async function call(method: string, path: string, init: FetchInit, writes = method !== "GET"): Promise<FetchResponse> {
+  // 內容在這裡讀：逾時與斷線也可能發生在收到狀態之後
+  async function call<T>(
+    method: string,
+    path: string,
+    init: FetchInit,
+    read: (res: FetchResponse) => Promise<T>,
+    { writes = method !== "GET", file = false } = {},
+  ): Promise<{ status: number; body: T }> {
     const url = urlOf(path);
-    let res: FetchResponse;
+    const limit = startDeadline(opts.timeoutMs ?? (file ? FILE_TIMEOUT_MS : TIMEOUT_MS));
     try {
-      res = await doFetch(url, {
-        ...init,
-        method,
-        headers: { "X-Redmine-API-Key": apiKey, ...(init.headers ?? {}) },
-      });
-    } catch (e) {
-      const cause = networkCause(e);
-      const unknown = writes && !NOT_SENT.has(cause.code);
-      throw new LawpjError("network", `${method} ${path} ${unknown ? UNKNOWN_OUTCOME : "連線失敗"}：${cause.text}`, {
-        hint: unknown ? `${UNKNOWN_HINT}${NETWORK_HINT}` : NETWORK_HINT,
-      });
+      let res: FetchResponse;
+      try {
+        res = await limit.wait(
+          doFetch(url, {
+            ...init,
+            method,
+            headers: { "X-Redmine-API-Key": apiKey, ...(init.headers ?? {}) },
+            signal: limit.signal,
+          }),
+        );
+      } catch (e) {
+        throw networkError(method, path, e, writes && !NOT_SENT.has(networkCause(e).code));
+      }
+      if (res.status >= 300 && res.status < 400) {
+        // 內容不讀；中止才不會讓連線拖住行程
+        limit.abort();
+        const to = res.location ? originOf(res.location, url) : undefined;
+        throw redirectError(method, path, res.status, to, writes);
+      }
+      // 被拒的回應讀不到內文時，仍以狀態碼回報：伺服器已經明確說沒做
+      if (!res.ok) throw errorFor(method, path, res.status, scrub(await limit.wait(res.text()).catch(() => "")), writes);
+      try {
+        return { status: res.status, body: await limit.wait(read(res)) };
+      } catch (e) {
+        // 收到回應代表請求送到了，這時的原因代碼不能再當成「沒送出」
+        throw networkError(method, path, e, writes);
+      }
+    } finally {
+      limit.clear();
     }
-    if (res.status >= 300 && res.status < 400) {
-      const to = res.location ? originOf(res.location, url) : undefined;
-      throw redirectError(method, path, res.status, to, writes);
-    }
-    if (!res.ok) throw errorFor(method, path, res.status, scrub(await res.text().catch(() => "")), writes);
-    return res;
   }
 
-  async function parseJson<T>(method: string, path: string, res: FetchResponse, writes = false): Promise<T | undefined> {
-    const text = (await res.text()).trim();
+  const readText = (res: FetchResponse) => res.text();
+
+  function parseJson<T>(method: string, path: string, res: { status: number; body: string }, writes = false): T | undefined {
+    const text = res.body.trim();
     if (!text) return undefined;
     try {
       return JSON.parse(text) as T;
@@ -311,18 +374,17 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
     async get<T>(path: string, query?: Query, o?: { setFilter?: boolean }): Promise<T> {
       const q: Query = o?.setFilter === false ? { ...query } : { ...query, set_filter: 1 };
       const full = `${path}${buildQuery(q)}`;
-      const res = await call("GET", full, { headers: { Accept: "application/json" } });
-      const data = await parseJson<T>("GET", path, res);
+      const res = await call("GET", full, { headers: { Accept: "application/json" } }, readText);
+      const data = parseJson<T>("GET", path, res);
       if (data === undefined) throw new LawpjError("http_error", `GET ${path} 回應是空的`);
       return data;
     },
     async getText(path: string, query?: Query): Promise<string> {
-      const res = await call("GET", `${path}${buildQuery(query)}`, {});
-      return res.text();
+      return (await call("GET", `${path}${buildQuery(query)}`, {}, readText)).body;
     },
     async getBytes(pathOrUrl: string): Promise<Uint8Array> {
-      const res = await call("GET", pathOrUrl, {});
-      return new Uint8Array(await res.arrayBuffer());
+      const res = await call("GET", pathOrUrl, {}, (r) => r.arrayBuffer(), { file: true });
+      return new Uint8Array(res.body);
     },
     async send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T | undefined> {
       const init: FetchInit = { headers: { Accept: "application/json" } };
@@ -330,16 +392,16 @@ export function createClient(opts: { apiKey: string; fetch: FetchLike; baseUrl?:
         init.headers = { ...init.headers, "Content-Type": "application/json" };
         init.body = JSON.stringify(body);
       }
-      const res = await call(method, path, init);
-      return parseJson<T>(method, path, res, true);
+      return parseJson<T>(method, path, await call(method, path, init, readText), true);
     },
     async postBytes<T>(path: string, bytes: Uint8Array, query?: Query): Promise<T> {
       const full = `${path}${buildQuery(query)}`;
-      const res = await call("POST", full, {
+      const init: FetchInit = {
         headers: { Accept: "application/json", "Content-Type": "application/octet-stream" },
         body: bytes,
-      }, false);
-      const data = await parseJson<T>("POST", path, res);
+      };
+      const res = await call("POST", full, init, readText, { writes: false, file: true });
+      const data = parseJson<T>("POST", path, res);
       if (data === undefined) throw new LawpjError("http_error", `POST ${path} 回應是空的`);
       return data;
     },

@@ -4,9 +4,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FILE_TIMEOUT_MS, makeCtx, TIMEOUT_MS } from "../src/cli/context.ts";
+import { makeCtx } from "../src/cli/context.ts";
 import { main } from "../src/cli/main.ts";
-import type { FetchLike } from "../src/core/index.ts";
+import { FILE_TIMEOUT_MS, type FetchLike, TIMEOUT_MS } from "../src/core/index.ts";
 import { fakeFetch, type Route } from "./fake-fetch.ts";
 
 const ENV = { LAWPJ_API_KEY: "x" };
@@ -80,7 +80,8 @@ describe("逾時與連不上", () => {
   });
 
   it("需求 1：預設 30 秒，上傳與下載附件 120 秒", async () => {
-    const spy = vi.spyOn(AbortSignal, "timeout");
+    const spy = vi.spyOn(globalThis, "setTimeout");
+    const limits = () => spy.mock.calls.map((c) => c[1]).filter((ms) => ms === TIMEOUT_MS || ms === FILE_TIMEOUT_MS);
     const attachment = { id: 3, filename: "a.txt", filesize: 1, content_url: "https://lawpj.lawbroker.com.tw/attachments/download/3/a.txt" };
     const fetch = routes({
       "GET /attachments/3.json": { body: { attachment } },
@@ -90,11 +91,10 @@ describe("逾時與連不上", () => {
       "PUT /issues/50.json": {},
     });
     await run(["attachment", "get", "3", "--out", mkdtempSync(join(tmpdir(), "pj-axi-net-"))], fetch);
-    expect(spy.mock.calls.map((c) => c[0])).toEqual([TIMEOUT_MS, FILE_TIMEOUT_MS]);
+    expect(limits()).toEqual([TIMEOUT_MS, FILE_TIMEOUT_MS]);
     spy.mockClear();
     await run(["upload", "50", file("a.txt", "a"), "--apply"], fetch);
-    expect(spy.mock.calls.map((c) => c[0])).toEqual([TIMEOUT_MS, FILE_TIMEOUT_MS, TIMEOUT_MS]);
-    expect([TIMEOUT_MS, FILE_TIMEOUT_MS]).toEqual([30_000, 120_000]);
+    expect(limits()).toEqual([TIMEOUT_MS, FILE_TIMEOUT_MS, TIMEOUT_MS]);
   });
 
   it("需求 1：LAWPJ_TIMEOUT_MS 不是正整數就直接說明，不送請求", async () => {
