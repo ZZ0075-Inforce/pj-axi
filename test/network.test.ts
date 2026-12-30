@@ -333,12 +333,14 @@ describe("分兩段寫入與讀回時斷線", () => {
   it("需求 4：收到 2xx 後內容讀到一半斷線，一樣是結果不明", async () => {
     const plan = file("plan.json", { mode: "issue", key: 50, tree: [{ subject: "子" }] });
     const get = routes(createRoutes);
+    /** node 26 的 fetch 在內容中途斷線時丟的是 terminated，不是 fetch failed。 */
+    const terminated = async (): Promise<never> => {
+      throw new TypeError("terminated", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
+    };
     const cut: FetchLike = async (url, init) =>
-      init?.method === "POST"
-        ? { ok: true, status: 201, text: async () => "", arrayBuffer: async () => dropped() }
-        : get(url, init);
+      init?.method === "POST" ? { ok: true, status: 201, text: terminated, arrayBuffer: terminated } : get(url, init);
     const { out } = await run(["issue", "create", "--plan", plan, "--apply"], cut);
-    expect(out).toContain("POST /issues.json 結果不明，可能已寫入");
+    expect(out).toContain("POST /issues.json 結果不明，可能已寫入：連線中斷（other side closed）");
   });
 });
 
