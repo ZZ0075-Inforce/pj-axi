@@ -25,7 +25,8 @@ PJ_AXI_EXE=dist/pj-axi.exe pnpm vitest run test/exe.e2e.test.ts   # bash 語法
 
 - **改 CLI 行為（新指令、旗標、工作流程）時，同一個 commit 一起改 `skill/`**。skill 只寫 CLI 管不到的工作規則，用法以 `pj-axi <指令> --help` 為準，不要抄進 skill。
 - **core（`src/core/`）不可依賴 Node 或 DOM**：`tsconfig.json` 以 `types: []` 守住；CLI 專屬程式放在 `src/cli/`。
-- **改 core 的 export 名稱或型別形狀前**，先查下游（如與本 repo 同層的 SlimeKit）實際用了哪些：`grep -rn "@inforce/pj-axi" <下游 repo>/src`。新增 export 不受影響。
+- **改 core 的 export 名稱或型別形狀前**，先查下游（如與本 repo 同層的 SlimeKit）實際用了哪些：`grep -rn "@inforce/pj-axi" <下游 repo>/src`。新增 export 不受影響。改 core 的行為時（多打或少打請求、改寫入內容、改 ok 或錯誤訊息的意思），合併前跑一次 SlimeKit 的 LawPJ 相關測試，並讓它的 ../pj-axi 指向這次的分支；沒有 SlimeKit 可跑時，在 PR 寫明沒有跑。
+  - 做法：用 SlimeKit 的暫存工作副本（不動主 checkout），在它的上一層先建名為 `pj-axi` 的 junction 指向本分支（寫法見 SlimeKit 的 AGENTS.md，junction 要先建，再 `pnpm install --frozen-lockfile`），然後跑 `pnpm exec vitest run src/app/lawpj src/app/__tests__/acp-planner-tools src/app/__tests__/acp-draft-tools src/app/__tests__/planner-write-guard src/pages/__tests__/Lawpj src/pages/lawpj-board`。用完移除 junction（只移除連結本身，不刪到它指向的內容）與暫存副本。
 - SlimeKit 以 `link:../pj-axi` 直接引用 `src/core/`（TypeScript 原始碼，不經 build），所以兩個 repo 需放在同一層目錄。
 - 只能用可剝除的 TypeScript 語法（`erasableSyntaxOnly`：不用 enum、namespace、參數屬性），相對 import 一律帶 `.ts`。
 - TypeScript 版本與 SlimeKit 對齊（~5.8），core 會被 SlimeKit 的 tsc 當成自家原始碼檢查。
