@@ -24,7 +24,8 @@ pj-axi issue list --project ITG026-040 --status all --fields due,tracker
 pj-axi issue get 204178 --journals --attachments --children
 ```
 
-- 輸出已是結構化摘要（編號／專案／狀態／tracker／截止／建立者／描述／討論／附件／子任務）；討論**已排成時間正序**，最後一筆就是最新。
+- 輸出已是結構化摘要（編號／專案／狀態／tracker／截止／建立者／描述／相關任務／討論／附件／子任務）；討論**已排成時間正序**，最後一筆就是最新。
+- `relations` 列的相關任務常是舊案或前置工作：內容和手上這張有關就用 `issue get` 讀它，不要只看標題。
 - 描述或討論過長會截斷並提示，要全文加 `--full`。
 - `description` 空白不代表沒需求——需求單正本在 documents 模組，一律照 A3 撈完再下判斷。
 

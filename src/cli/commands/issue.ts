@@ -1,8 +1,10 @@
-// issue get｜list｜search｜create｜update｜resolve
+// issue get｜list｜search｜create｜update｜resolve｜relate｜unrelate
 
 import {
   applyCreatePlan,
+  applyRelate,
   applyResolve,
+  applyUnrelate,
   applyUpdates,
   assignableNames,
   type Client,
@@ -13,6 +15,7 @@ import {
   type Issue,
   type IssueDetail,
   type IssueInclude,
+  issuesById,
   isUnknownOutcome,
   listAssignable,
   listIssues,
@@ -21,8 +24,14 @@ import {
   membershipNames,
   needsCheck,
   parseIssueId,
+  previewRelate,
   previewResolve,
+  previewUnrelate,
   previewUpdates,
+  type Relation,
+  type RelationResult,
+  relationsOf,
+  RELATES,
   type ResolveCandidate,
   resolveAssignees,
   resolveCreateTarget,
@@ -101,9 +110,11 @@ async function detailLabeler(client: Client, issue: IssueDetail): Promise<(field
   };
 }
 
+const UNREADABLE = "（查不到）";
+
 export const issueGet: Command = {
   name: "issue get",
-  summary: "看單張 issue：摘要＋描述，可加討論／附件／子任務／變更明細",
+  summary: "看單張 issue：摘要＋描述＋相關任務，可加討論／附件／子任務／變更明細",
   usage: "pj-axi issue get <id|#id|網址> [--journals] [--details] [--attachments] [--children] [--full]",
   options: {
     journals: { type: "boolean" },
@@ -116,14 +127,15 @@ export const issueGet: Command = {
     "描述空白是常態：需求主體在需求單正本（pj-axi project docs <需求單號>）。",
     "--journals 只列有文字的討論；--details 另列「只改欄位」的變更（old→new），看規格怎麼演變用它。",
     "討論已依時間正序排好（原始 API 不是正序）。",
+    "有關聯時列在 relations：id 是關聯編號，type 是從這張單看出去的類型，issue 是對方。",
   ],
   async run(ctx, v, pos) {
     const id = parseIssueId(needPositional(pos, 0, "issue 編號", this.usage));
     const full = bool(v.full);
-    const include: IssueInclude[] = [];
+    const include: IssueInclude[] = ["relations"];
     if (bool(v.journals) || bool(v.details)) include.push("journals");
     if (bool(v.attachments)) include.push("attachments");
-    if (bool(v.children)) include.push("children", "relations");
+    if (bool(v.children)) include.push("children");
     const i = await getIssue(ctx().client, id, include);
     const out: Record<string, unknown> = {
       issue: compact({
@@ -146,6 +158,24 @@ export const issueGet: Command = {
         description: i.description ? truncate(i.description, 600, full) : "（空白——需求主體多半在需求單正本）",
       }),
     };
+    const relations = relationsOf(i);
+    if (relations.length) {
+      // 標題與狀態只是輔助：查不到或查詢失敗都不讓 `issue get` 失敗
+      const others = await issuesById(ctx().client, relations.map((r) => r.otherId)).catch(() => new Map<number, Issue>());
+      out.relations = relations.map((r) => {
+        const other = others.get(r.otherId);
+        return {
+          id: r.id,
+          type: r.label,
+          issue: r.otherId,
+          subject: other?.subject ?? UNREADABLE,
+          status: other?.status.name ?? "",
+          project: other?.project.name ?? "",
+        };
+      });
+    } else {
+      out.relations_message = "沒有相關任務";
+    }
     if (i.journals) {
       const notes = i.journals.filter((j) => j.notes.trim());
       out.journals = notes.map((j) => ({ on: formatLocal(j.createdOn), user: j.user?.name ?? "", notes: truncate(j.notes, 400, full) }));
@@ -577,5 +607,140 @@ export const issueResolve: Command = {
           : [`pj-axi issue list --project ${arg} --status closed --limit 10`]),
     );
     if (summary.fail) process.exitCode = 1;
+  },
+};
+
+/** `issue relate`／`unrelate` 的 `<id> <相關 id>...`。 */
+function relationArgs(positionals: string[], usage: string): { id: number; others: number[] } {
+  const id = parseIssueId(needPositional(positionals, 0, "issue 編號", usage));
+  needPositional(positionals, 1, "相關 issue 編號", usage);
+  const others = [...new Set(positionals.slice(1).map(parseIssueId))];
+  if (others.includes(id)) throw new UsageError(`#${id} 不能和自己建立關聯`, [usage]);
+  return { id, others };
+}
+
+const NOTHING_TO_SEND = "沒有可送的關聯（先不帶 --apply 看 send 欄的原因）";
+
+async function applyRelations(
+  id: number,
+  total: number,
+  skipped: { id: number; send: string }[],
+  apply: (progress: { onSend(key: number): void; onResult(r: RelationResult): void }) => ReturnType<typeof applyRelate>,
+): Promise<void> {
+  const progress = writeProgress(total, `pj-axi issue get ${id}`);
+  const { results, summary } = await apply({
+    onSend: (key) => progress.send(`#${id} ↔ #${key}`),
+    onResult: (r) => progress.done(r.error ?? "ok"),
+  });
+  const unsure = results.some((r) => isUnknownOutcome(r.error));
+  print(
+    {
+      mode: "applied",
+      issue: id,
+      summary,
+      results: results.map((r) => compact({ id: r.key, ok: r.ok, relation: r.relationId, error: r.error })),
+      ...(skipped.length ? { skipped } : {}),
+    },
+    [
+      summary.fail ? `查現況再決定要不要重送：pj-axi issue get ${id}` : `pj-axi issue get ${id}`,
+      ...(unsure ? [UNKNOWN_WAIT] : []),
+      ...(results.some((r) => r.error === HELD_BACK) ? ["標「未送出」的沒有送到伺服器：查清楚結果不明那筆後再送"] : []),
+    ],
+  );
+  if (summary.fail) process.exitCode = 1;
+}
+
+export const issueRelate: Command = {
+  name: "issue relate",
+  summary: "把 issue 加成相關任務（預設只預覽，--apply 才寫入）",
+  usage: "pj-axi issue relate <id> <相關 id>... [--apply]",
+  options: { ...APPLY_OPTION },
+  notes: [
+    "只加「相關」類型；重複、阻擋、先後到 LawPJ 網頁加。可跨專案。",
+    "兩張之間已有任何關聯的那筆不送，其餘照送；同一張、父子單、查不到的單直接報錯。",
+    "--apply 逐筆送出並讀回核對；遇到結果不明就停下，不重送。",
+    "只加關聯不會改 issue 的更新時間，time touched 不會列出；兩邊各多一筆變更紀錄，刪不掉。",
+  ],
+  async run(ctx, v, pos) {
+    const { id, others } = relationArgs(pos, this.usage);
+    const c = ctx();
+    const { issue, candidates } = await previewRelate(c.client, id, others);
+    const reason = (x: Relation) => `不送：已有關聯（${x.label} #${x.id}）`;
+    const toSend = candidates.filter((x) => !x.existing).map((x) => x.issue.id);
+    if (!bool(v.apply)) {
+      print(
+        {
+          mode: "preview",
+          issue: `${issue.id}（${issue.subject}）`,
+          willSend: toSend.length,
+          relate: candidates.map((x) => ({
+            id: x.issue.id,
+            subject: x.issue.subject,
+            status: x.issue.status.name,
+            type: "相關",
+            send: x.existing ? reason(x.existing) : "送",
+          })),
+        },
+        [toSend.length ? "確認沒加錯單後同一指令加 --apply 才會新增" : "沒有可送的關聯：看 send 欄的原因"],
+      );
+      return;
+    }
+    if (toSend.length === 0) throw new UsageError(NOTHING_TO_SEND);
+    const skipped = candidates.flatMap((x) => (x.existing ? [{ id: x.issue.id, send: reason(x.existing) }] : []));
+    await applyRelations(id, toSend.length, skipped, (progress) => applyRelate(c.client, id, toSend, progress));
+  },
+};
+
+export const issueUnrelate: Command = {
+  name: "issue unrelate",
+  summary: "移除 issue 的相關任務（預設只預覽，--apply 才寫入）",
+  usage: "pj-axi issue unrelate <id> <相關 id>... [--apply]",
+  options: { ...APPLY_OPTION },
+  notes: [
+    "只移除「相關」類型；重複、阻擋、先後、複製到 LawPJ 網頁移除。",
+    "用 issue 編號指定，不用查關聯編號。預覽列出是誰加的，不是本人加的另列 warning。",
+    "--apply 逐筆移除並讀回確認不在；遇到結果不明就停下，不重送。",
+  ],
+  async run(ctx, v, pos) {
+    const { id, others } = relationArgs(pos, this.usage);
+    const c = ctx();
+    const { issue, candidates } = await previewUnrelate(c.client, id, others);
+    const reason = (r: Relation | undefined) => {
+      if (!r) return "不送：兩張之間沒有關聯";
+      return r.type === RELATES ? undefined : `不送：類型是「${r.label}」，到 LawPJ 網頁移除`;
+    };
+    const targets = candidates.flatMap((x) => (x.relation && !reason(x.relation) ? [{ otherId: x.otherId, relationId: x.relation.id }] : []));
+    if (!bool(v.apply)) {
+      const me = await c.me();
+      const warnings = candidates.flatMap((x) => {
+        if (!x.relation || reason(x.relation) || x.addedBy?.id === me.id) return [];
+        return [x.addedBy ? `#${x.otherId} 的關聯是 ${x.addedBy.name} 加的，不是本人` : `#${x.otherId} 的關聯查不到是誰加的`];
+      });
+      print(
+        {
+          mode: "preview",
+          issue: `${issue.id}（${issue.subject}）`,
+          willSend: targets.length,
+          unrelate: candidates.map((x) => ({
+            id: x.otherId,
+            subject: x.issue?.subject ?? UNREADABLE,
+            status: x.issue?.status.name ?? "",
+            type: x.relation?.label ?? "",
+            relation: x.relation?.id ?? "",
+            addedBy: x.addedBy?.name ?? "",
+            send: reason(x.relation) ?? "送",
+          })),
+          ...(warnings.length ? { warnings } : {}),
+        },
+        [targets.length ? "確認後同一指令加 --apply 才會移除" : "沒有可送的關聯：看 send 欄的原因"],
+      );
+      return;
+    }
+    if (targets.length === 0) throw new UsageError(NOTHING_TO_SEND);
+    const skipped = candidates.flatMap((x) => {
+      const send = reason(x.relation);
+      return send ? [{ id: x.otherId, send }] : [];
+    });
+    await applyRelations(id, targets.length, skipped, (progress) => applyUnrelate(c.client, id, targets, progress));
   },
 };

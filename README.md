@@ -7,10 +7,10 @@ LawPJ（Easy Redmine 4.0.3，預設連 `https://lawpj.lawbroker.com.tw`）的命
 
 | 類別 | 功能 |
 |---|---|
-| 查詢 | 看 issue（描述、討論、附件、子任務、變更明細）、列我的 issue、全站搜尋、需求單正本、里程碑、下載附件 |
+| 查詢 | 看 issue（描述、相關任務、討論、附件、子任務、變更明細）、列我的 issue、全站搜尋、需求單正本、里程碑、下載附件 |
 | 工時 | 查某天我動過的 issue、查／登／刪工時、統計我在某幾張需求單的總工時 |
 | 建立 | 依大綱一次建出含父子結構的 issue tree（可建在需求單或里程碑底下） |
-| 更新 | 改狀態、優先級、指派、日期、預估、概述、加討論、上傳截圖；整張需求單做完時批次改「已解決」 |
+| 更新 | 改狀態、優先級、指派、日期、預估、概述、加討論、上傳截圖；整張需求單做完時批次改「已解決」；加上或移除相關任務 |
 | 甘特 | 查逐日分配、調整起訖與分配 |
 
 **寫入預設只預覽**：會改資料的指令不加 `--apply` 就只顯示「將會做什麼」。
@@ -61,7 +61,7 @@ pj-axi <指令> --help      # 單一指令的用法與 plan 格式
 
 ```
 pj-axi issue list                     # 指派給我、未結案的 issue
-pj-axi issue get 214808               # 看單張 issue（摘要＋描述）
+pj-axi issue get 214808               # 看單張 issue（摘要＋描述＋相關任務）
 pj-axi issue list --keyword 關鍵字 --anyone --status all  # 標題或概述含關鍵字的所有 issue
 pj-axi issue list --main-project 90001 --anyone          # 某專案與底下所有子專案的 issue
 pj-axi issue search 關鍵字            # LawPJ 內建的全站搜尋（會漏）
@@ -87,11 +87,12 @@ pj-axi hours ITG026-040               # 我在這張需求單花了多少工時
 | `issue update`、`issue resolve` | 讀回 issue 比對送出的欄位（討論不比） | 列在 `notApplied`、`ok: false` |
 | `issue create` | 不另外讀回；比對建立回應的追蹤類型、父單、指派、起訖、預估 | 列在 `notApplied`、`ok: false`（issue 已建立，不要重建） |
 | `upload --to description` | 讀回概述，核對原文與新段落 | 回報錯誤 |
+| `issue relate`、`issue unrelate` | 讀回這張單的關聯，核對那筆在（或不在） | `ok: false` |
 | `gantt set` | 改完起訖後讀回 | 該張 `ok: false`、分配不寫 |
 
 `issue create` 的 plan 出現不認得的鍵、`issue update` 給空字串或 `null`（不支援清空欄位）都會直接報錯，不會略過。
 
-`issue create`、`issue update`、`time create`、`gantt set` 要先把內容寫成 plan JSON 檔（UTF-8）；`issue resolve`、`upload`、`time delete` 直接在指令後面給編號或檔案。例：登工時（`entries.json`）
+`issue create`、`issue update`、`time create`、`gantt set` 要先把內容寫成 plan JSON 檔（UTF-8）；`issue resolve`、`issue relate`、`issue unrelate`、`upload`、`time delete` 直接在指令後面給編號或檔案。例：登工時（`entries.json`）
 
 ```json
 { "entries": [ { "issue_id": 214808, "hours": 1.5, "activity_id": 9, "comments": "單元測試", "spent_on": "2026-09-23" } ] }
@@ -107,6 +108,16 @@ pj-axi time create --plan entries.json --apply    # 送出
 ```json
 { "targets": [ { "key": 210459, "notes": "已修正，麻煩重測", "status_id": 6, "assigned_to_id": 123 } ] }
 ```
+
+例：相關任務（直接給 issue 編號，不用 plan 檔）
+
+```
+pj-axi issue relate 214808 214809 214810            # 預覽
+pj-axi issue relate 214808 214809 214810 --apply    # 新增
+pj-axi issue unrelate 214808 214809 --apply         # 移除
+```
+
+只處理「相關」類型，重複、阻擋、先後、複製請到 LawPJ 網頁。兩張之間已有關聯的不會再送。
 
 其他指令的 plan 格式一律看 `pj-axi <指令> --help`。
 
