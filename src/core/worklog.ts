@@ -11,21 +11,8 @@
 import { type Client, LawpjError } from "./client.ts";
 import { addDays, toLocal, todayLocal } from "./dates.ts";
 import { getIssue, listIssues, type Named } from "./issues.ts";
+import { CONCURRENCY, mapLimit } from "./map-limit.ts";
 import { listTimeEntries, type TimeEntry } from "./time.ts";
-
-/** 有限並行的 map（保留輸入順序）。 */
-async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
 
 export type TouchedIssue = {
   id: number;
@@ -58,7 +45,7 @@ export async function touchedIssues(
     listIssues(client, { author: userId, createdSince: date, status: "all", limit: Number.POSITIVE_INFINITY }),
   ]);
   const createdToday = new Map(authored.filter((i) => onDate(i.createdOn)).map((i) => [i.id, i]));
-  const checked = await mapLimit(candidates, opts.concurrency ?? 6, async (c) => {
+  const checked = await mapLimit(candidates, opts.concurrency ?? CONCURRENCY, async (c) => {
     const mine = ((await getIssue(client, c.id, ["journals"])).journals ?? []).filter((j) => j.user?.id === userId && onDate(j.createdOn));
     return { issue: c, mine };
   });
@@ -116,7 +103,7 @@ export async function latestTimeEntryByIssue(
     if (e.issueId !== undefined && ids.includes(e.issueId) && !found.has(e.issueId)) found.set(e.issueId, e);
   }
   const missing = ids.filter((id) => !found.has(id));
-  await mapLimit(missing, opts.concurrency ?? 6, async (id) => {
+  await mapLimit(missing, opts.concurrency ?? CONCURRENCY, async (id) => {
     let latest: TimeEntry[];
     try {
       ({ entries: latest } = await listTimeEntries(client, { userId, issueId: id, to, sort: "spent_on:desc,created_on:desc", limit: 100 }));

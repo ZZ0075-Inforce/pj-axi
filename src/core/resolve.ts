@@ -17,6 +17,7 @@
 
 import { type Client, LawpjError } from "./client.ts";
 import { currentUser, type Issue, listIssues, type Named } from "./issues.ts";
+import { CONCURRENCY, mapLimit } from "./map-limit.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { type Assignable, listAllowedStatuses, listAssignable, listStatuses, type Status } from "./ref.ts";
 import { applyUpdates, type UpdateFields, type UpdateProgress, type UpdateResult } from "./update.ts";
@@ -210,8 +211,9 @@ export async function loadBatch(client: Client, projectId: number, opts: { assig
   if (mine.length === 0) return { statuses, issues: [], skipped: notMine, allowed: new Map(), othersOpenChildren: new Map() };
   const projectOpen = (await listIssues(client, { projectId, status: "open", limit: PROJECT_OPEN_LIMIT })).issues.filter(inProject);
   const split = splitBatch(mine, projectOpen);
-  const allowed = new Map<number, Named[] | undefined>();
-  for (const i of split.issues) allowed.set(i.id, await listAllowedStatuses(client, i.id));
+  const allowed = new Map(
+    await mapLimit(split.issues, CONCURRENCY, async (i) => [i.id, await listAllowedStatuses(client, i.id)] as const),
+  );
   const first = split.issues[0];
   const assignable = opts.assignable !== false && first ? await listAssignable(client, first.id) : undefined;
   return { statuses, ...split, skipped: [...split.skipped, ...notMine], allowed, ...(assignable ? { assignable } : {}) };
