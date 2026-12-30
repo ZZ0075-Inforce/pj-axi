@@ -73,11 +73,12 @@ export async function attachToIssue(
 
 /**
  * 截圖的概述補充段（純函式）：統一小標題（`buildAppendBlock`）＋選填文字＋附件參照。
- * 圖片用 `!檔名!` 嵌圖、其他檔用 `attachment:檔名` 連結。同名附件以最新一個解析。
+ * 圖片用 `!檔名!` 嵌圖、其他檔用 `attachment:"檔名"` 連結。同名附件以最新一個解析。
+ * 檔名一定要加雙引號：不加的話，標點後面接中文（`224032-除錯報告.html`）網頁只認到標點前，不會變成連結。
  */
 export function buildDescriptionBlock(o: { date: string; login: string; text?: string; filename?: string; filenames?: string[] }): string {
   const names = o.filenames ?? (o.filename ? [o.filename] : []);
-  const refs = names.map((f) => (guessContentType(f).startsWith("image/") ? `!${f}!` : `attachment:${f}`));
+  const refs = names.map((f) => (guessContentType(f).startsWith("image/") ? `!${f}!` : `attachment:"${f}"`));
   return buildAppendBlock({ date: o.date, login: o.login, parts: [o.text, ...refs] });
 }
 

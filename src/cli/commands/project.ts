@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import {
+  appendToDescription,
   downloadAttachment,
   formatLocal,
   getAttachment,
@@ -22,6 +23,7 @@ import {
 import { APPLY_OPTION, bool, type Command, dateArg, FULL_OPTION, intArg, needPositional, str } from "../command.ts";
 import { readInput, readText } from "../context.ts";
 import { compact, print, truncate, UsageError, withHelp } from "../output.ts";
+import { headingText, HTML_NOTE, HTML_OPTION, writePreviewPage } from "../preview-page.ts";
 
 export const projectResolve: Command = {
   name: "project resolve",
@@ -200,8 +202,9 @@ export const hours: Command = {
 export const upload: Command = {
   name: "upload",
   summary: "把檔案上傳成 issue 附件，可附一則討論或附加到概述最下方（預設只預覽，--apply 才寫入）",
-  usage: "pj-axi upload <issue> <檔案...> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--apply] [--full]",
+  usage: "pj-axi upload <issue> <檔案...> [--to notes|description] [--notes <文字>|--notes-file <檔>] [--name <附件檔名>] [--html <檔>] [--apply] [--full]",
   options: {
+    ...HTML_OPTION,
     to: { type: "string" },
     notes: { type: "string" },
     "notes-file": { type: "string" },
@@ -213,6 +216,7 @@ export const upload: Command = {
     "--to notes（預設）：有文字時另開一則討論、圖片以 !檔名! 嵌在末尾；沒文字就只掛附件。討論收不回。",
     "--to description：在概述最下方附加「h4. ▼ 截圖補充 日期 login」補充段（文字選填＋嵌圖），不動原有內容、不送討論；寫完會讀回確認原文保留。",
     "可一次給多個檔案：共用同一個小標題（description）或同一則討論（notes），一次 PUT＝一筆變更紀錄；--name 只能搭配單一檔案、最終檔名不可重複。",
+    HTML_NOTE,
     "附件會通知關係人。",
   ],
   async run(ctx, v, pos) {
@@ -243,6 +247,22 @@ export const upload: Command = {
         body.effect = "補充段接在原概述最下方（中間空一行），原文不動；不送討論";
       } else {
         body.notes = plan.notes ?? "（不附討論，只掛附件）";
+      }
+      const html = str(v.html);
+      if (html) {
+        const block = plan.descriptionBlock;
+        const page = await writePreviewPage(c.client, html, [
+          {
+            issueId: issue.id,
+            title: issue.subject,
+            context: `${issue.project.name}・${issue.tracker.name}`,
+            description: block ? { after: appendToDescription(issue.description, block), addedHeading: headingText(block) } : undefined,
+            notes: plan.notes,
+            uploads: plan.files.map((f, i) => ({ filename: f.filename, bytes: bytes[i]! })),
+          },
+        ]);
+        body.html = page.path;
+        body.displayWarnings = page.warnings;
       }
       print(body, ["確認無誤後同一指令加 --apply 才會上傳"]);
       return;

@@ -21,7 +21,8 @@ const USERINFO = [
   /([a-z][a-z0-9+.-]*:\/\/)[A-Za-z0-9._~%!$&*+=@-]*:[A-Za-z0-9._~%!$&*+=:@-]*@/gi,
 ];
 
-function maskText(text: string): string {
+/** 遮掉金鑰與網址帳密。`print` 會自己套用；寫到別處的內容要先過這裡。 */
+export function maskText(text: string): string {
   const key = (process.env.LAWPJ_API_KEY ?? "").trim();
   // 太短的不是金鑰，整串替換只會把輸出弄花
   const out = key.length >= 8 ? text.replaceAll(key, "***") : text;

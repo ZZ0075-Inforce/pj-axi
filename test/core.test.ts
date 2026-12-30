@@ -493,12 +493,12 @@ describe("uploads", () => {
   describe("附加到概述", () => {
     const block = buildDescriptionBlock({ date: "2026-09-23", login: "demo-user", text: "錯誤畫面\n第二行", filename: "a.png" });
 
-    it("補充段：h4 標題、空行、文字（換成 CRLF）、嵌圖；沒文字就省略文字行；非圖片用 attachment:", () => {
+    it("補充段：h4 標題、空行、文字（換成 CRLF）、嵌圖；沒文字就省略文字行；非圖片用 attachment:\"檔名\"", () => {
       expect(block).toBe("h4. ▼ 2026-09-23 demo-user\r\n\r\n錯誤畫面\r\n第二行\r\n!a.png!");
       expect(buildDescriptionBlock({ date: "2026-09-23", login: "u", text: "  ", filename: "a.png" })).toBe(
         "h4. ▼ 2026-09-23 u\r\n\r\n!a.png!",
       );
-      expect(buildDescriptionBlock({ date: "d", login: "u", filename: "a.pdf" })).toMatch(/attachment:a\.pdf$/);
+      expect(buildDescriptionBlock({ date: "d", login: "u", filename: "a.pdf" })).toMatch(/attachment:"a\.pdf"$/);
     });
 
     it("接在原文下方空一行；去原文尾端空白；空概述不留前導空行", () => {

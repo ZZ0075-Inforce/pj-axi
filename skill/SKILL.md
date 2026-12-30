@@ -74,8 +74,8 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 
 `pj-axi` 的寫入指令（`issue create`、`issue update`、`issue relate`／`unrelate`、`upload`、`time create`、`gantt set`…）**預設只預覽**，加 `--apply` 才寫。流程固定是：
 
-1. 同一個指令先不帶 `--apply` 跑一次；
-2. 把預覽**完整**呈現給使用者；
+1. 同一個指令先不帶 `--apply` 跑一次；`issue create`、`issue update`、`upload` 有寫概述或討論時，一律加 `--html <scratchpad>/pj-preview.html`；
+2. 把預覽**完整**呈現給使用者。有 `--html` 時：用預設瀏覽器打開那個檔（PowerShell：`Invoke-Item "<檔>"`）並附上絕對路徑，概述與討論請使用者在網頁上看，不要另存純文字檔；對話裡列欄位變更、`warnings` 與 `displayWarnings`。`displayWarnings` 是送出後會顯示不對的地方，先改好 plan 再重新預覽，改不掉的講給使用者；
 3. 取得明確確認（「建立」「送出」之類）。`time delete` 的預覽有 `warning`（不是使用者自己的工時）時，先把登記人講清楚再問。`gantt set` 的預覽有 `removed` 或 `unverified`（範圍外的排定時數）時，逐日講給使用者，問要不要把 plan 的範圍拉大再重新預覽；
 4. 同一個指令加 `--apply`，照輸出回報結果。
 

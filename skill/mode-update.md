@@ -84,8 +84,10 @@ pj-axi ref members --issue 210461
 ## U3. Preview → 確認
 
 ```
-pj-axi issue update --plan "<plan.json>"
+pj-axi issue update --plan "<plan.json>" --html "<scratchpad>/pj-preview.html"
 ```
+
+`--html` 產生照 LawPJ 網頁顯示的預覽檔，怎麼給使用者看見 `SKILL.md` 的**確認閘**。plan 只改狀態、指派這類欄位時不用加。
 
 逐筆抓現況、驗證欄位，**不發任何寫入**。把輸出完整呈現給使用者：
 
@@ -126,7 +128,7 @@ pj-axi upload <issue> <檔案> [--to notes|description] [--notes-file <文字檔
 - `--to description`（**截圖的預設做法**，與「寫進概述」同一規則）：以統一小標題附加到概述最下方——標題、選填文字、`!檔名!` 嵌圖，原文不動、不送討論；寫完會讀回核對。讀回不符時附件與概述**已經送出**，不要重跑，照 `hint` 查。
 - `--to notes`（CLI 預設）：有文字時另開一則討論、圖片嵌在討論末尾；沒文字就只掛附件。用在「回覆測試人員並附圖」這類對話。
 - 使用者沒指定位置時，**預設 `description`**；只有明確說「回覆、留言、討論、回給測試人員」才用 `notes`。拿不準就問。
-- 一樣先不帶 `--apply` 預覽（`descriptionBlock` 或 `notes` 欄）→ 確認 → `--apply`。
+- 一樣先不帶 `--apply`、加 `--html` 預覽（這次要傳的圖也會顯示）→ 確認 → `--apply`。
 
 ## 相關任務（關聯）
 

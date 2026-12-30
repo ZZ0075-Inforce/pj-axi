@@ -1,6 +1,7 @@
 // issue get｜list｜search｜create｜update｜resolve｜relate｜unrelate
 
 import {
+  appendToDescription,
   applyCreatePlan,
   applyRelate,
   applyResolve,
@@ -39,6 +40,7 @@ import {
   RESOLVED_STATUS_NAME,
   searchIssues,
   UNKNOWN_WAIT,
+  type UpdatePreview,
   type UpdateResult,
   validateCreatePlan,
   validateUpdatePlan,
@@ -57,6 +59,7 @@ import {
 } from "../command.ts";
 import { readJson, readText } from "../context.ts";
 import { compact, print, truncate, UsageError, writeProgress } from "../output.ts";
+import { headingText, HTML_NOTE, HTML_OPTION, type PreviewItem, writePreviewPage } from "../preview-page.ts";
 
 const LIST_EXTRA_FIELDS = ["tracker", "assignee", "start", "due", "estimated", "spent", "updated", "parent", "url"];
 
@@ -339,6 +342,41 @@ function resultRows(rs: CreateResult[], depth = 0, out: Record<string, unknown>[
   return out;
 }
 
+/** 有給 `--html` 才產生預覽檔；回要併進輸出的欄位。 */
+async function previewPage(client: Client, file: string | undefined, items: () => PreviewItem[]): Promise<Record<string, unknown>> {
+  if (!file) return {};
+  const page = await writePreviewPage(client, file, items());
+  return { html: page.path, displayWarnings: page.warnings };
+}
+
+function createItems(nodes: ValidNode[], context: string): PreviewItem[] {
+  return nodes.flatMap((n) => [
+    { title: n.fields.subject, context, description: n.fields.description ? { after: n.fields.description } : undefined },
+    ...createItems(n.children, `${context}・父單「${n.fields.subject}」`),
+  ]);
+}
+
+function updateItem(p: UpdatePreview): PreviewItem {
+  const { before, after } = p;
+  const pairs: [string, string | number | undefined, string | number | undefined][] = [
+    ["標題", p.subject, after.subject],
+    ["狀態", before.status, after.status],
+    ["優先級", before.priority, after.priority],
+    ["指派", before.assignedTo, after.assignedTo],
+    ["開始", before.startDate, after.startDate],
+    ["截止", before.dueDate, after.dueDate],
+    ["預估工時", before.estimatedHours, after.estimatedHours],
+    ["完成百分比", before.doneRatio, after.doneRatio],
+  ];
+  const changes = pairs.flatMap(([name, from, to]): [string, string, string][] => (to === undefined ? [] : [[name, String(from ?? "（無）"), String(to)]]));
+  let description: PreviewItem["description"];
+  if (after.description !== undefined) description = { after: after.description, replaced: before.description };
+  else if (after.descriptionAppend !== undefined) {
+    description = { after: appendToDescription(before.description, after.descriptionAppend), addedHeading: headingText(after.descriptionAppend) };
+  }
+  return { issueId: p.key, title: p.subject, context: `${p.projectName}・${p.trackerName}`, changes, description, notes: p.notes };
+}
+
 const flatResults = (rs: CreateResult[]): CreateResult[] => rs.flatMap((r) => [r, ...flatResults(r.children ?? [])]);
 
 /** 結果不明的節點掛在哪些父 issue 下（undefined＝需求單頂層）。 */
@@ -379,9 +417,10 @@ function checkHelp(results: { key: number; error?: string; notApplied?: string[]
 export const issueCreate: Command = {
   name: "issue create",
   summary: "依 plan 建立 issue tree（預設只預覽，--apply 才寫入；issue 刪不掉）",
-  usage: "pj-axi issue create --plan <plan.json|-> [--apply] [--full]",
-  options: { plan: { type: "string" }, ...APPLY_OPTION, ...FULL_OPTION },
+  usage: "pj-axi issue create --plan <plan.json|-> [--html <檔>] [--apply] [--full]",
+  options: { plan: { type: "string" }, ...HTML_OPTION, ...APPLY_OPTION, ...FULL_OPTION },
   notes: [
+    HTML_NOTE,
     'plan：{"mode":"requirement","key":"ITG025-139","tracker_id":5,"tree":[{"subject":"父","estimated_hours":4,"start_date":"2026-07-01","due_date":"2026-07-05","description":"…","children":[{"subject":"子"}]}]}',
     "建在里程碑底下：mode issue、key 用里程碑 id（pj-axi project milestones <需求單號> 查），並指定 tracker_id（不指定會沿用父 issue 的，里程碑底下會擋）。",
     'issue 模式：{"mode":"issue","key":214808,"tree":[…]}——tree 頂層成為該 issue 的子任務，追蹤類型沿用父 issue。',
@@ -411,8 +450,9 @@ export const issueCreate: Command = {
         return name ? `${name} (${id})` : String(id);
       };
       const tree = treeRows(plan.tree, { priority: target.priorityNames ?? {}, assignee }, bool(v.full));
+      const html = await previewPage(c.client, str(v.html), () => createItems(plan.tree, `${target.projectName}・${target.trackerName}`));
       print(
-        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree, warnings },
+        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree, warnings, ...html },
         ["確認無誤後同一指令加 --apply 才會建立（建了刪不掉）"],
       );
       return;
@@ -456,9 +496,10 @@ export const issueCreate: Command = {
 export const issueUpdate: Command = {
   name: "issue update",
   summary: "依 plan 更新 issue：標題、討論、狀態、優先級、指派、日期、預估、概述（預設只預覽，--apply 才寫入）",
-  usage: "pj-axi issue update --plan <plan.json|-> [--apply]",
-  options: { plan: { type: "string" }, ...APPLY_OPTION },
+  usage: "pj-axi issue update --plan <plan.json|-> [--html <檔>] [--apply]",
+  options: { plan: { type: "string" }, ...HTML_OPTION, ...APPLY_OPTION },
   notes: [
+    HTML_NOTE,
     'plan：{"targets":[{"key":210459,"notes":"原因：…\\n處理：…"},{"key":210461,"notes":"已修正，麻煩重測","status_id":6,"assigned_to_id":123}]}',
     "可改欄位：subject（標題）, notes, status_id, priority_id, assigned_to_id, done_ratio, start_date, due_date, estimated_hours, description, description_append。",
     "description_append（附加到概述）：自動加統一小標題「h4. ▼ 日期 login」接在概述最下方，原文不動；送出前才讀最新概述、寫完讀回核對。",
@@ -497,7 +538,8 @@ export const issueUpdate: Command = {
     });
     const notes = previews.filter((p) => p.notes).map((p) => ({ id: p.key, notes: p.notes }));
     if (!bool(v.apply)) {
-      print({ mode: "preview", targets: rows, notes, descriptions, warnings }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
+      const html = await previewPage(c.client, str(v.html), () => previews.map(updateItem));
+      print({ mode: "preview", targets: rows, notes, descriptions, warnings, ...html }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
       return;
     }
     const { results, summary } = await applyUpdates(c.client, targets, updateProgress(targets.length));
