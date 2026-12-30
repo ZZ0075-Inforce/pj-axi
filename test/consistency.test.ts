@@ -186,31 +186,20 @@ describe("issue create 預覽檢查指派對象", () => {
 });
 
 describe("--apply 也印預覽有的 warnings", () => {
-  const SKIPPED = "due_date 要 YYYY-MM-DD，已略過：2026/12/31";
-
   it("issue create", async () => {
-    const path = planFile({ mode: "issue", key: 214808, tree: [{ subject: "子", due_date: "2026/12/31" }] });
+    const path = planFile({ mode: "issue", key: 214808, tree: [{ subject: "子", assigned_to_id: 702 }] });
+    const forbidden = { status: 403 };
     const r = await run(["issue", "create", "--plan", path, "--apply"], {
       "GET /users/current.json": ME,
       "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
       "GET /issues/214808.json": { body: { issue: ISSUE } },
+      "GET /easy_autocompletes/assignable_users.json": forbidden,
+      "GET /projects/7/memberships.json": forbidden,
       "POST /issues.json": (call) => createdIssue(call, 214900),
     });
     expect(r.code).toBe(0);
     expect(r.out).toContain("mode: applied");
-    expect(r.out).toContain(SKIPPED);
-  });
-
-  it("issue update", async () => {
-    const path = planFile({ targets: [{ key: 214808, notes: "已修正", due_date: "2026/12/31" }] });
-    const r = await run(["issue", "update", "--plan", path, "--apply"], {
-      "GET /issue_statuses.json": STATUSES,
-      "GET /issues/214808.json": { body: { issue: ISSUE } },
-      "PUT /issues/214808.json": {},
-    });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("mode: applied");
-    expect(r.out).toContain(SKIPPED);
+    expect(r.out).toContain("指派對象沒有檢查");
   });
 });
 

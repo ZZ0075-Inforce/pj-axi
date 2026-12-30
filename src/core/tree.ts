@@ -5,6 +5,7 @@ import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, unknownWriteError
 import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
 import { currentUser, getIssue, issueUrl, normalizeIssue } from "./issues.ts";
+import { badValue, rejectUnknownKeys, toNumber } from "./plan.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
 import { assignableNames, findPriority, listAssignable, listPriorities, listTrackers, membershipNames } from "./ref.ts";
 
@@ -27,58 +28,47 @@ export type ValidCreatePlan = {
   trackerId?: number;
   tree: ValidNode[];
   nodeCount: number;
-  warnings: string[];
 };
 
 const PLAN_KEYS = ["mode", "key", "tracker_id", "tree"];
 const NODE_KEYS = ["subject", "estimated_hours", "start_date", "due_date", "description", "assigned_to_id", "priority_id", "children"];
 
-// 擋下而不只警告：打錯的鍵（例：subtasks）少建或建錯的 issue 事後刪不掉
-function rejectUnknownKeys(where: string, obj: Record<string, unknown>, known: string[]): void {
-  const unknown = Object.keys(obj).filter((k) => !known.includes(k));
-  if (unknown.length === 0) return;
-  throw new LawpjError("invalid_input", `${where}有不認得的欄位：${unknown.join(", ")}`, {
-    hint: `可用：${known.join(", ")}${unknown.includes("tracker_id") ? "；tracker_id 只能寫在 plan 最外層，整批共用" : ""}`,
-  });
-}
+/** 選填欄位的空字串與 `null` 是沒填，不是填錯。 */
+const given = (v: unknown) => v !== undefined && v !== null && !(typeof v === "string" && !v.trim());
 
-function validateNode(node: unknown, warnings: string[]): ValidNode {
+function validateNode(node: unknown): ValidNode {
   const n = (node ?? {}) as Record<string, unknown>;
   const subject = String(n.subject ?? "").trim();
   // 先查鍵名：subject 打錯時，指出打錯的字比「缺少 subject」有用
-  rejectUnknownKeys(subject ? `「${subject}」` : "有節點", n, NODE_KEYS);
+  rejectUnknownKeys(subject ? `「${subject}」` : "有節點", n, NODE_KEYS, "tracker_id" in n ? "；tracker_id 只能寫在 plan 最外層，整批共用" : "");
   if (!subject) throw new LawpjError("invalid_input", "有節點缺少 subject");
   if (n.children !== undefined && n.children !== null && !Array.isArray(n.children)) {
     throw new LawpjError("invalid_input", `「${subject}」的 children 要是陣列`);
   }
   const fields: IssueFields = { subject };
-  if (n.estimated_hours !== undefined && n.estimated_hours !== null && n.estimated_hours !== "") {
-    const h = Number(n.estimated_hours);
-    if (Number.isFinite(h) && h > 0) fields.estimated_hours = h;
-    else warnings.push(`「${subject}」的 estimated_hours 不是正數，已略過：${String(n.estimated_hours)}`);
+  if (given(n.estimated_hours)) {
+    const h = toNumber(n.estimated_hours);
+    if (!Number.isFinite(h) || h <= 0) throw badValue(`「${subject}」的 estimated_hours`, "正數", n.estimated_hours);
+    fields.estimated_hours = h;
   }
   for (const k of ["start_date", "due_date"] as const) {
-    const v = String(n[k] ?? "").trim();
-    if (!v) continue;
-    if (isDate(v)) fields[k] = v;
-    else warnings.push(`「${subject}」的 ${k} 要 YYYY-MM-DD，已略過：${v}`);
+    const v = n[k];
+    if (!given(v)) continue;
+    if (typeof v !== "string" || !isDate(v.trim())) throw badValue(`「${subject}」的 ${k}`, " YYYY-MM-DD", v);
+    fields[k] = v.trim();
   }
   if (fields.start_date && fields.due_date && fields.start_date > fields.due_date) {
     throw new LawpjError("invalid_input", `「${subject}」起始日晚於結束日`);
   }
   const desc = String(n.description ?? "").trim();
   if (desc) fields.description = desc;
-  if (n.assigned_to_id !== undefined && n.assigned_to_id !== null) {
-    const a = Number(n.assigned_to_id);
-    if (Number.isInteger(a) && a > 0) fields.assigned_to_id = a;
-    else warnings.push(`「${subject}」的 assigned_to_id 不是整數，已略過`);
+  for (const k of ["assigned_to_id", "priority_id"] as const) {
+    if (!given(n[k])) continue;
+    const id = toNumber(n[k]);
+    if (!Number.isInteger(id) || id <= 0) throw badValue(`「${subject}」的 ${k}`, "正整數", n[k]);
+    fields[k] = id;
   }
-  if (n.priority_id !== undefined && n.priority_id !== null && n.priority_id !== "") {
-    const pr = Number(n.priority_id);
-    if (Number.isInteger(pr) && pr > 0) fields.priority_id = pr;
-    else warnings.push(`「${subject}」的 priority_id 不是整數，已略過：${String(n.priority_id)}`);
-  }
-  const children = Array.isArray(n.children) ? n.children.map((c) => validateNode(c, warnings)) : [];
+  const children = Array.isArray(n.children) ? n.children.map(validateNode) : [];
   return { fields, children };
 }
 
@@ -101,8 +91,7 @@ export function validateCreatePlan(plan: unknown): ValidCreatePlan {
     throw new LawpjError("invalid_input", `issue 模式的 key 要是 issue 編號：${String(key)}`);
   }
   if (!Array.isArray(p.tree) || p.tree.length === 0) throw new LawpjError("invalid_input", "plan.tree 為空，沒有要建立的 issue");
-  const warnings: string[] = [];
-  const tree = p.tree.map((n) => validateNode(n, warnings));
+  const tree = p.tree.map(validateNode);
   let trackerId: number | undefined;
   if (p.tracker_id !== undefined && p.tracker_id !== null) {
     trackerId = Number(p.tracker_id);
@@ -117,7 +106,6 @@ export function validateCreatePlan(plan: unknown): ValidCreatePlan {
     trackerId,
     tree,
     nodeCount: countNodes(tree),
-    warnings,
   };
 }
 

@@ -90,7 +90,7 @@ pj-axi hours ITG026-040               # 我在這張需求單花了多少工時
 | `issue relate`、`issue unrelate` | 讀回這張單的關聯，核對那筆在（或不在） | `ok: false` |
 | `gantt set` | 改完起訖後讀回 | 該張 `ok: false`、分配不寫 |
 
-`issue create` 的 plan 出現不認得的鍵、`issue update` 給空字串或 `null`（不支援清空欄位）都會直接報錯，不會略過。
+`issue create`、`issue update` 的 plan 出現不認得的鍵或格式不對的值，會直接報錯、整批不送，不會略過。`issue update` 給空字串或 `null` 也會報錯（不支援清空欄位）；`issue create` 的選填欄位給空字串或 `null` 當沒填。
 
 `issue create`、`issue update`、`time create`、`gantt set` 要先把內容寫成 plan JSON 檔（UTF-8）；`issue resolve`、`issue relate`、`issue unrelate`、`upload`、`time delete` 直接在指令後面給編號或檔案。例：登工時（`entries.json`）
 
