@@ -12,6 +12,7 @@ import {
   descriptionBase,
   formatLocal,
   type CreateResult,
+  findSameSubjectIssues,
   getIssue,
   HELD_BACK,
   type Issue,
@@ -19,6 +20,7 @@ import {
   type IssueInclude,
   issuesById,
   isUnknownOutcome,
+  LawpjError,
   listAssignable,
   listIssues,
   listIssuesByKeyword,
@@ -428,8 +430,8 @@ function checkHelp(results: { key: number; error?: string; notApplied?: string[]
 export const issueCreate: Command = {
   name: "issue create",
   summary: "依 plan 建立 issue tree（預設只預覽，--apply 才寫入；issue 刪不掉）",
-  usage: "pj-axi issue create --plan <plan.json|-> [--html <檔>] [--apply] [--full]",
-  options: { plan: { type: "string" }, ...HTML_OPTION, ...APPLY_OPTION, ...FULL_OPTION },
+  usage: "pj-axi issue create --plan <plan.json|-> [--html <檔>] [--apply] [--allow-duplicate] [--full]",
+  options: { plan: { type: "string" }, ...HTML_OPTION, ...APPLY_OPTION, "allow-duplicate": { type: "boolean" }, ...FULL_OPTION },
   notes: [
     HTML_NOTE,
     'plan：{"mode":"requirement","key":"ITG025-139","tracker_id":5,"tree":[{"subject":"父","estimated_hours":4,"start_date":"2026-07-01","due_date":"2026-07-05","description":"…","children":[{"subject":"子"}]}]}',
@@ -437,6 +439,7 @@ export const issueCreate: Command = {
     'issue 模式：{"mode":"issue","key":214808,"tree":[…]}——tree 頂層成為該 issue 的子任務，追蹤類型沿用父 issue。',
     "沒指定 assigned_to_id 時預設指派本人（部分追蹤類型必填指派）。",
     "預覽與 --apply 都先檢查指定的指派對象（issue 模式問父單的可指派清單，requirement 模式用專案成員與群組），不能指派就擋下、一張都不建。",
+    "預覽與 --apply 都先查目標底下（issue 模式：父單的直接子單；requirement 模式：該專案的頂層）任何狀態的單，標題和 plan 頂層節點完全相同就列在 duplicates，--apply 整批不建；確定要再建同名的單才加 --allow-duplicate。warnings 寫「沒有檢查同名」代表查詢失敗，不是沒有同名。",
     "節點可帶 priority_id（優先級，pj-axi ref priorities 查）；不給就用 LawPJ 預設，子節點不會繼承父節點的。",
     "plan 與節點只收上面這些欄位（tracker_id 只能寫在 plan 最外層），打錯或多的鍵直接報錯。",
     "--apply 會比對建立回應的追蹤類型、父單、指派、起訖、預估；不同的列在 notApplied、ok: false——issue 已經建立，不要重建。",
@@ -449,6 +452,22 @@ export const issueCreate: Command = {
     const target = await resolveCreateTarget(c.client, plan);
     const assignees = await resolveAssignees(c.client, plan, target);
     const warnings = assignees.checked ? [] : ["查不到可指派清單，指派對象沒有檢查"];
+    let duplicates: Issue[] = [];
+    try {
+      duplicates = await findSameSubjectIssues(c.client, plan, target);
+    } catch (e) {
+      if (!(e instanceof LawpjError)) throw e;
+      warnings.push(`沒有檢查同名（查詢失敗：${e.message}）`);
+    }
+    const duplicateRows = duplicates.map((i) => ({ id: i.id, subject: i.subject, status: i.status.name.trim(), url: i.url }));
+    const duplicatesOut = duplicateRows.length ? { duplicates: duplicateRows } : {};
+    const allowDuplicate = bool(v["allow-duplicate"]);
+    if (bool(v.apply) && duplicateRows.length && !allowDuplicate) {
+      const found = duplicateRows.map((d) => `#${d.id}「${d.subject}」（${d.status}）${d.url}`).join("；");
+      throw new LawpjError("invalid_input", `目標底下已有同名的單，整批沒有建立：${found}`, {
+        hint: "先給使用者看已有的單；使用者確認要再建同名的單，才加 --allow-duplicate",
+      });
+    }
     const targetOut = compact({
       project: `${target.projectName} (id ${target.projectId})`,
       tracker: `${target.trackerName} (id ${target.trackerId})`,
@@ -463,8 +482,10 @@ export const issueCreate: Command = {
       const tree = treeRows(plan.tree, { priority: target.priorityNames ?? {}, assignee }, bool(v.full));
       const html = await previewPage(c.client, str(v.html), () => createItems(plan.tree, `${target.projectName}・${target.trackerName}`));
       print(
-        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree, warnings, ...html },
-        ["確認無誤後同一指令加 --apply 才會建立（建了刪不掉）"],
+        { mode: "preview", target: targetOut, nodeCount: plan.nodeCount, tree, ...duplicatesOut, warnings, ...html },
+        duplicateRows.length && !allowDuplicate
+          ? ["目標底下已有同名的單（duplicates）：先給使用者看。直接 --apply 會被擋下；使用者確認要再建同名的單，才加 --allow-duplicate"]
+          : ["確認無誤後同一指令加 --apply 才會建立（建了刪不掉）"],
       );
       return;
     }
@@ -499,7 +520,7 @@ export const issueCreate: Command = {
     } else if (all.some((r) => !r.ok && !r.notApplied)) {
       help.push("把失敗的子樹重組成新 plan 再跑一次（成功與已建立的不要重建）");
     }
-    print({ mode: "applied", target: targetOut, summary, results: resultRows(results), ...(warnings.length ? { warnings } : {}) }, help);
+    print({ mode: "applied", target: targetOut, summary, results: resultRows(results), ...duplicatesOut, ...(warnings.length ? { warnings } : {}) }, help);
     if (summary.fail) process.exitCode = 1;
   },
 };
