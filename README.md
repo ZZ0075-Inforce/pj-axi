@@ -152,7 +152,7 @@ pj-axi issue unrelate 214808 214809 --apply         # 移除
 - plan 的文字含 pj-axi 的截斷標記（`…（已截斷，共 N 字…）`）會回 `invalid_input`、不送出；加 `--full` 取回全文再改。
 - 狀態轉換受 workflow 限制，不允許的狀態在預覽階段就會被擋；允許狀態或可指派清單查詢出錯（5xx、非 JSON）時預覽直接失敗，稍後再跑。`issue resolve` 只會把狀態改成「已解決」；撤銷、已結束請用 `issue update`。
 - `issue create` 的預覽與 `--apply` 都先檢查寫明的指派對象能不能指派，不能就整批不建；沒寫指派的會指派給自己。
-- `issue resolve` 只動指派給你本人的 issue；指派給群組或別人的列在 `skipped`。
+- `issue resolve` 只動指派給你本人的 issue；指派給群組或別人的列在 `skipped`。照預覽印出的指令（帶 `--only <id,id>`）執行，只送看過的那幾張；清單或 `--except` 的編號對不上時整批不送。
 - `time delete` 的預覽列出登記人、專案與 issue 標題，不是你的工時另列 `warning`。要看某張 issue 上各筆工時是誰的：`pj-axi time list --issue <id> --anyone`。
 - 需求單號只認名稱以代號開頭的專案；只在標題裡提到代號的專案不會採用。
 
