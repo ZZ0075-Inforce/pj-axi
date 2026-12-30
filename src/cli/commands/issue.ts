@@ -23,6 +23,7 @@ import {
   listIssuesByKeyword,
   listStatuses,
   membershipNames,
+  type Named,
   needsCheck,
   parseIssueId,
   previewRelate,
@@ -115,6 +116,10 @@ async function detailLabeler(client: Client, issue: IssueDetail): Promise<(field
 
 const UNREADABLE = "（查不到）";
 
+// plan 只收編號；同名的人只看名字分不出要填哪一個
+const person = (p: Named | undefined) => p && `${p.name} (${p.id})`;
+const newAssignee = (p: UpdatePreview) => p.after.assignedTo && person({ id: p.fields.assigned_to_id!, name: p.after.assignedTo });
+
 export const issueGet: Command = {
   name: "issue get",
   summary: "看單張 issue：摘要＋描述＋相關任務，可加討論／附件／子任務／變更明細",
@@ -148,8 +153,8 @@ export const issueGet: Command = {
         tracker: i.tracker.name,
         status: i.status.name,
         priority: i.priority?.name,
-        author: i.author?.name,
-        assignee: i.assignedTo?.name,
+        author: person(i.author),
+        assignee: person(i.assignedTo),
         parent: i.parentId,
         start: i.startDate,
         due: i.dueDate,
@@ -362,7 +367,7 @@ function updateItem(p: UpdatePreview): PreviewItem {
     ["標題", p.subject, after.subject],
     ["狀態", before.status, after.status],
     ["優先級", before.priority, after.priority],
-    ["指派", before.assignedTo, after.assignedTo],
+    ["指派", before.assignedTo, newAssignee(p)],
     ["開始", before.startDate, after.startDate],
     ["截止", before.dueDate, after.dueDate],
     ["預估工時", before.estimatedHours, after.estimatedHours],
@@ -522,7 +527,7 @@ export const issueUpdate: Command = {
         tracker: p.trackerName,
         status: p.after.status ? `${p.before.status} → ${p.after.status}` : p.before.status,
         priority: p.after.priority ? `${p.before.priority ?? "（無）"} → ${p.after.priority}` : undefined,
-        assignee: p.after.assignedTo ? `${p.before.assignedTo ?? "（無）"} → ${p.after.assignedTo}` : undefined,
+        assignee: p.after.assignedTo ? `${p.before.assignedTo ?? "（無）"} → ${newAssignee(p)}` : undefined,
         start: p.after.startDate ? `${p.before.startDate ?? "（無）"} → ${p.after.startDate}` : undefined,
         due: p.after.dueDate ? `${p.before.dueDate ?? "（無）"} → ${p.after.dueDate}` : undefined,
         estimated: p.after.estimatedHours !== undefined ? `${p.before.estimatedHours ?? "（無）"} → ${p.after.estimatedHours}` : undefined,

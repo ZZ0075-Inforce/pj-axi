@@ -39,7 +39,7 @@
 
 ### 修完要交還時：先看 tracker
 
-處理完一張回報、要讓對方重測時，把 `assigned_to_id` 設成該 issue 的**開立人員**（`pj-axi issue get <id>` 的 `author`；它的 user id 用 `pj-axi ref members --issue <id>` 對名字查）。
+處理完一張回報、要讓對方重測時，把 `assigned_to_id` 設成該 issue 的**開立人員**（`pj-axi issue get <id>` 的 `author`，括號內的編號就是 user id；拿不到才用 `pj-axi ref members --issue <id>` 對名字查）。
 
 **要不要一起改狀態，看 tracker：**
 
@@ -122,7 +122,7 @@ pj-axi issue update --plan "<plan.json>" --apply
 ## 上傳附件／截圖
 
 ```
-pj-axi upload <issue> <檔案> [--to notes|description] [--notes-file <文字檔>]
+pj-axi upload <issue> <檔案...> [--to notes|description] [--notes-file <文字檔>]
 ```
 
 - `--to description`（**截圖的預設做法**，與「寫進概述」同一規則）：以統一小標題附加到概述最下方——標題、選填文字、`!檔名!` 嵌圖，原文不動、不送討論；寫完會讀回核對。讀回不符時附件與概述**已經送出**，不要重跑，照 `hint` 查。
