@@ -25,7 +25,7 @@
 | `start_date` / `due_date` | `YYYY-MM-DD` |
 | `estimated_hours` | 預估工時 |
 | `description_append` | **寫進 issue 的預設做法（概述）**：把內文附加到概述最下方，pj-axi 自動加統一小標題 `h4. ▼ YYYY-MM-DD <login>`，原文不動；送出前才讀最新概述、寫完讀回核對。附加區塊標題是 h4，內文小標改用粗體或 h5，不要再用 h4 以上 |
-| `description` | 概述**整段取代**，原文會被蓋掉。**只在使用者明確說「改寫／重寫／取代概述」時才用**；先 `pj-axi issue get <id> --full` 取回全文、在上面改好再整段送。與 `description_append` 不能同時給 |
+| `description` | 概述**整段取代**，原文會被蓋掉。**只在使用者明確說「改寫／重寫／取代概述」時才用**；先 `pj-axi issue get <id> --full` 取回全文、在上面改好再整段送，並在同一筆帶取文時印的 `description_base`（概述原本空白時不用）。被擋（取文後有人改過）就重新取回、在新的全文上重做，給使用者看過再送；重讀到送出之間仍有很短的空窗。與 `description_append` 不能同時給 |
 
 例外：`[PG]上線 checklist` 的進度回填（勾選、補 hash 表）、需求單「DBA上線」issue 寫入 DML，用 `description` 整段取代，做法見 `template-release-checklist.md`。
 

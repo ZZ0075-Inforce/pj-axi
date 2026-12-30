@@ -72,6 +72,9 @@ export function print(data: Record<string, unknown>, help: string[] = []): void 
   process.stdout.write(`${render(data, help)}\n`);
 }
 
+/** 認得 `truncate` 附的提示；兩邊的字要一起改。 */
+export const TRUNCATION_MARK = /…（已截斷，共 \d+ 字；加 --full 看全文）/;
+
 /** 長文字截斷並附大小提示（AXI 原則 3）。 */
 export function truncate(raw: string, max: number, full: boolean): string {
   // 先遮再截：切在金鑰中間，輸出端就認不出來了

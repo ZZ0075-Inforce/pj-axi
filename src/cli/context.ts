@@ -12,6 +12,7 @@ import {
   type FetchResponse,
   LawpjError,
 } from "../core/index.ts";
+import { TRUNCATION_MARK } from "./output.ts";
 
 export type Ctx = { client: Client; me(): Promise<CurrentUser> };
 
@@ -121,6 +122,7 @@ export function readJson(pathOrDash: string): unknown {
   }
   if (pathOrDash === "-") rejectLostCharacters(plan);
   rejectMaskedUrls(plan);
+  rejectTruncated(plan);
   return plan;
 }
 
@@ -144,6 +146,15 @@ function rejectMaskedUrls(plan: unknown): void {
   if (stringValues(plan).some((t) => t.includes("://***@"))) {
     throw new LawpjError("invalid_input", "plan 裡有遮蔽過的網址（://***@），寫進 LawPJ 會蓋掉原本的帳密", {
       hint: "這是 pj-axi 輸出時遮掉的，不是原文；要保留原網址就到網頁上編輯，或把它從 plan 拿掉。",
+    });
+  }
+}
+
+/** 把截斷過的輸出寫回去，沒印出來的後半段就從 LawPJ 消失了。 */
+function rejectTruncated(plan: unknown): void {
+  if (stringValues(plan).some((t) => TRUNCATION_MARK.test(t))) {
+    throw new LawpjError("invalid_input", "plan 裡有 pj-axi 的截斷標記（…（已截斷，共 N 字…）），這段文字不完整", {
+      hint: "用 pj-axi issue get <id> --full（討論與變更另加 --journals --details）取回全文再改。",
     });
   }
 }

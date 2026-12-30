@@ -89,5 +89,5 @@ h4. 5. 異常處理
 上線 checklist 是會一直改的文件：勾選 `☐`→`☑`、補 hash 表、更新「現況」日期，**用 `description` 整段取代**，不用 `description_append`
 （這是 `mode-update.md`「明說才整段取代」的例外，只限這類 issue）。
 
-1. `pj-axi issue get <id> --full` 取回全文，在上面改，不要從範本重來（會蓋掉使用者手改的內容）。
+1. `pj-axi issue get <id> --full` 取回全文與 `description_base`，在上面改，不要從範本重來（會蓋掉使用者手改的內容）。plan 同一筆帶上 `description_base`；被擋代表取文後有人改過，重新取回再改，不要只換值。
 2. 預覽時把改了哪幾行列給使用者看，照**確認閘**確認後才 `--apply`。

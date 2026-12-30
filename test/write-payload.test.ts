@@ -230,7 +230,7 @@ describe("送出內容逐欄比對", () => {
         { field: "assigned_to_id", fields: { assigned_to_id: 702 }, readback: { assigned_to: { id: 651, name: "示範" } } },
         { field: "done_ratio", fields: { done_ratio: 40 }, readback: { done_ratio: 30 } },
         { field: "estimated_hours", fields: { estimated_hours: 6 }, readback: { estimated_hours: 4 } },
-        { field: "description", fields: { description: "新概述" }, readback: { description: "舊概述" } },
+        { field: "description", fields: { description: "新概述" }, readback: { description: "" } },
       ])("$field 讀回和送出不同：列進 notApplied，結果不是 ok", async ({ fields, readback }) => {
         const { fetch } = fakeFetch({
           "PUT /issues/7.json": { status: 204 },

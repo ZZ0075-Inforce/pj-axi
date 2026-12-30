@@ -148,7 +148,8 @@ pj-axi issue unrelate 214808 214809 --apply         # 移除
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
   ```
 
-- 要補內容到 issue，預設用「概述補充段」（`description_append`）附加在概述最下方，不會蓋掉原文；`description` 是整段取代，要先取回原文再改。
+- 要補內容到 issue，預設用「概述補充段」（`description_append`）附加在概述最下方，不會蓋掉原文；`description` 是整段取代，要先取回原文再改：`pj-axi issue get <id> --full` 會印 `description_base`，plan 同一筆要帶上它；預覽或 `--apply` 時概述和取文時不同（只差換行或行尾空白不算）就整批不送。概述原本空白時不用帶。LawPJ 不提供版本鎖，重讀到送出之間仍有很短的空窗。
+- plan 的文字含 pj-axi 的截斷標記（`…（已截斷，共 N 字…）`）會回 `invalid_input`、不送出；加 `--full` 取回全文再改。
 - 狀態轉換受 workflow 限制，不允許的狀態在預覽階段就會被擋；允許狀態或可指派清單查詢出錯（5xx、非 JSON）時預覽直接失敗，稍後再跑。`issue resolve` 只會把狀態改成「已解決」；撤銷、已結束請用 `issue update`。
 - `issue create` 的預覽與 `--apply` 都先檢查寫明的指派對象能不能指派，不能就整批不建；沒寫指派的會指派給自己。
 - `issue resolve` 只動指派給你本人的 issue；指派給群組或別人的列在 `skipped`。

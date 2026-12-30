@@ -36,6 +36,17 @@ export function appendToDescription(current: string, block: string): string {
   return base ? `${base}${CRLF}${CRLF}${block}` : block;
 }
 
+/**
+ * 取文時的概述指紋（FNV-1a 32 位元），整段取代前用來認出原文有沒有被別人改過。
+ * 換行與行尾空白不算改動。前綴讓它不會被當成數字。
+ */
+export function descriptionBase(description: string): string {
+  const text = description.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trimEnd();
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return `d-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
 /** 讀回的概述是否＝預期且保留原文開頭（純函式）。 */
 export function appendLanded(original: string, expected: string, actual: string): boolean {
   return normalizeText(actual) === normalizeText(expected) && normalizeText(actual).startsWith(normalizeText(original));

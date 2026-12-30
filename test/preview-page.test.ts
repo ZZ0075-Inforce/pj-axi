@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
-import { createClient, currentUser } from "../src/core/index.ts";
+import { createClient, currentUser, descriptionBase } from "../src/core/index.ts";
 import { fakeFetch, type Route } from "./fake-fetch.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
@@ -85,7 +85,7 @@ describe("issue update --html", () => {
   });
 
   it("整段取代：另外收合列出會被蓋掉的原文", async () => {
-    await run(["issue", "update", "--plan", plan({ description: "新的" }), "--html", join(dir, "p.html")]);
+    await run(["issue", "update", "--plan", plan({ description: "新的", description_base: descriptionBase("原本的概述") }), "--html", join(dir, "p.html")]);
     expect(page()).toMatch(/<p>新的<\/p>[\s\S]*<details>[\s\S]*原本的概述/);
   });
 
