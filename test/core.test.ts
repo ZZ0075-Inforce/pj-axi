@@ -564,6 +564,52 @@ describe("uploads", () => {
       expect(stored.match(/h4\. ▼/g)?.length).toBe(1);
     });
 
+    // 船長選定：概述裡的 HTML 附件只放下載連結，因為 attachment: 只開 LawPJ 的檢視頁
+    it("HTML 附件寫成下載連結（附件編號取自上傳 token）；其他檔與說明文字不動", async () => {
+      let stored = original;
+      const tokens = ["501.0f3a", "502.9bc1", "503.77de"];
+      const { fetch } = fakeFetch({
+        "POST /uploads.json": () => ({ status: 201, body: { upload: { token: tokens.shift() } } }),
+        "GET /issues/5.json": () => issueBody(stored),
+        "PUT /issues/5.json": (call) => {
+          stored = (JSON.parse(String(call.init.body)) as { issue: { description: string } }).issue.description;
+          return { status: 204 };
+        },
+      });
+      const plan = planUploads(["除錯 報告(1).html", "a.png", "舊版.HTM"], 'attachment:"a.png"', { target: "description", login: "u", date: "2026-09-23" });
+      const done = await uploadManyToIssue(createClient({ apiKey: "k", fetch }), 5, [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])], plan);
+      const block = [
+        "h4. ▼ 2026-09-23 u",
+        "",
+        'attachment:"a.png"',
+        '"除錯_報告(1).html":https://lawpj.lawbroker.com.tw/attachments/download/501/%E9%99%A4%E9%8C%AF_%E5%A0%B1%E5%91%8A%281%29.html',
+        "!a.png!",
+        '"舊版.HTM":https://lawpj.lawbroker.com.tw/attachments/download/503/%E8%88%8A%E7%89%88.HTM',
+      ].join("\r\n");
+      expect(stored).toBe(`${original}\r\n\r\n${block}`);
+      expect(done.descriptionBlock).toBe(block);
+    });
+
+    it("單檔 uploadToIssue 也寫下載連結；token 看不出附件編號時不掛附件也不改概述", async () => {
+      let stored = original;
+      let token = "77.ab";
+      const { fetch, calls } = fakeFetch({
+        "POST /uploads.json": () => ({ status: 201, body: { upload: { token } } }),
+        "GET /issues/5.json": () => issueBody(stored),
+        "PUT /issues/5.json": (call) => {
+          stored = (JSON.parse(String(call.init.body)) as { issue: { description: string } }).issue.description;
+          return { status: 204 };
+        },
+      });
+      const client = createClient({ apiKey: "k", fetch });
+      const plan = planUpload("r.html", undefined, { target: "description", login: "u", date: "2026-09-23" });
+      await uploadToIssue(client, 5, new Uint8Array([1]), plan);
+      expect(stored).toContain('"r.html":https://lawpj.lawbroker.com.tw/attachments/download/77/r.html');
+      token = "opaque";
+      await expect(uploadToIssue(client, 5, new Uint8Array([1]), plan)).rejects.toThrow(/附件編號/);
+      expect(calls.filter((c) => c.method === "PUT").length).toBe(1);
+    });
+
     it("讀回與預期不符 → 丟 http_error 並附原文／預期／實際", async () => {
       let n = 0;
       const { fetch } = fakeFetch({

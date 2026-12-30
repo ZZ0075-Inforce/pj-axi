@@ -96,6 +96,16 @@ describe("issue update --html", () => {
     expect(page()).toContain("不會變成連結：attachment:沒有.pdf");
   });
 
+  it("跨行的摺疊區塊可展開；會出錯或沒生效的巨集列在 displayWarnings", async () => {
+    const notes = "{{collapse(紀錄)\n*第一行*\n}}\n\n{{child_pages}}\n\n{{include(首頁)}}\n\n{{collapse(沒收尾)\n第二行";
+    const r = await run(["issue", "update", "--plan", plan({ notes }), "--html", join(dir, "p.html")]);
+    expect(page()).toContain('<details class="collapse"><summary>紀錄</summary><div><p><strong>第一行</strong></p></div></details>');
+    expect(r.out).toContain("displayWarnings[3]");
+    expect(page()).toContain("網頁上會出現紅色錯誤框：{{child_pages}}");
+    expect(page()).toContain("網頁上會出現紅色錯誤框：{{include(首頁)}}");
+    expect(page()).toContain("不會變成摺疊區塊：{{collapse(沒收尾)");
+  });
+
   it("附件存在但下載失敗：預覽照樣產生，不說成會破圖", async () => {
     const r = await run(["issue", "update", "--plan", plan({ notes: "!舊圖.png!" }), "--html", join(dir, "p.html")], { "GET /attachments/download/12/x": { status: 500 } });
     expect(r.code).toBe(0);
@@ -137,16 +147,21 @@ describe("issue update --html", () => {
 });
 
 describe("upload --html 與 issue create --html", () => {
-  it("upload：這次要傳的圖直接顯示；附件連結有效", async () => {
+  it("upload：這次要傳的圖直接顯示；附件連結有效；HTML 附件顯示下載連結並說明編號上傳時決定", async () => {
     const png = join(dir, "新圖.png");
     const doc = join(dir, "1-報告.html");
     writeFileSync(png, "PNG");
     writeFileSync(doc, "x");
-    const r = await run(["upload", "5", png, doc, "--to", "description", "--html", join(dir, "p.html")]);
+    const sheet = join(dir, "清單.xlsx");
+    writeFileSync(sheet, "x");
+    const r = await run(["upload", "5", png, doc, sheet, "--to", "description", "--html", join(dir, "p.html")]);
     expect(r.code).toBe(0);
     expect(r.out).toContain("displayWarnings: []");
     expect(page()).toContain(`base64,${Buffer.from("PNG").toString("base64")}`);
-    expect(page()).toContain('<a class="attachment">1-報告.html</a>');
+    expect(page()).toContain('<a class="attachment">清單.xlsx</a>');
+    expect(page()).toContain(`<a href="${BASE}/attachments/download/（附件編號）/1-%E5%A0%B1%E5%91%8A.html" class="external">1-報告.html</a>`);
+    expect(r.out).toContain("/attachments/download/（附件編號）/");
+    expect(r.out).toContain("附件編號上傳時才決定");
     expect(r.calls.every((c) => c.method === "GET")).toBe(true);
   });
 

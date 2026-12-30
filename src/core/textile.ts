@@ -2,7 +2,7 @@
 //
 // 移植自 Redmine 4.0 `lib/redcloth3.rb` 與 `application_helper.rb` 的連結處理。規則的順序與正規式的
 // 怪癖都刻意保留：預覽要看得到「語法沒生效」，自己寫一套比較合理的規則反而看不出來。改之前先讀
-// docs/api-notes.md「概述與討論的顯示」。沒做的：語法上色、巨集 `{{…}}`、wiki／版本／commit 連結。
+// docs/api-notes.md「概述與討論的顯示」。沒做的：語法上色、collapse 以外的巨集、wiki／版本／commit 連結。
 //
 // Ruby 與 JS 正規式的差別：Ruby 的 \s 只認 ASCII 空白（全形空白不算）、^ 與 $ 一律逐行、
 // [[:punct:]] 含全形標點。下面用 WS／PUNCT 明寫，並固定帶 m 旗標。
@@ -28,6 +28,10 @@ export type TextileResult = {
   hidden: string[];
   /** 這裡沒有照網頁顯示的語法（巨集、wiki 連結）。 */
   unsupported: string[];
+  /** 網頁上會變成錯誤框的巨集原文。 */
+  errorMacros: string[];
+  /** 寫了 `{{collapse` 但格式不對、網頁上照原文顯示的那一行。 */
+  brokenCollapse: string[];
 };
 
 const WS = "[ \\t\\r\\n\\f\\v]";
@@ -115,6 +119,13 @@ const REFERENCE = new RegExp(
   "gmu",
 );
 
+// Redmine 4.0 的 MACROS_RE：在 textile 之前整段抽走；區塊內文要前後換行，取最近的 `}}`（所以不能巢狀）
+const MACRO = /(!)?\{\{(\w+)(\(([^\n]*?)\))?(\n(?:[\s\S]*?\n)?)?\}\}/g;
+/** 巨集抽走後的佔位；私用區字元不會被任何 textile 規則認走。 */
+const HELD = /<p>\uE000(\d+)\uE001<\/p>|<[^<>]*>|\uE000(\d+)\uE001/g;
+/** 在 issue 上用會出錯：這兩個要 wiki 頁面。 */
+const ERROR_MACROS = new Set(["child_pages", "include"]);
+
 const strip = (s: string) => s.replace(/^[ \t\r\n\f\v]+|[ \t\r\n\f\v]+$/g, "");
 /** `&` 先換成記號，最後才換回來，免得同一個字被轉兩次。 */
 const escapeText = (s: string) => s.replaceAll("&", "x%x%").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -162,6 +173,10 @@ export function renderTextile(source: string, opts: TextileOptions = {}): Textil
   const deadAttachments = new Set<string>();
   const hidden = new Set<string>();
   const unsupported = new Set<string>();
+  const errorMacros = new Set<string>();
+  const brokenCollapse = new Set<string>();
+  /** 抽走的巨集；沒有 `html` 的是網頁上會出錯的那幾個。 */
+  const macros: { raw: string; html?: string }[] = [];
   const shelf: string[] = [];
   const preserved: string[] = [];
   const base = (opts.baseUrl ?? "").replace(/\/+$/, "");
@@ -192,6 +207,49 @@ export function renderTextile(source: string, opts: TextileOptions = {}): Textil
         return out;
       }
       return line;
+    });
+  }
+
+  function holdMacros(text: string): string {
+    return text.replace(MACRO, (raw: string, escaped: string | undefined, name: string, _parens, args: string | undefined, body: string | undefined) => {
+      const macro = name.toLowerCase();
+      if (escaped || (macro !== "collapse" && !ERROR_MACROS.has(macro))) return raw;
+      let html: string | undefined;
+      if (macro === "collapse") {
+        const inner = renderTextile(body ?? "", opts);
+        for (const [into, from] of [
+          [missingImages, inner.missingImages],
+          [deadAttachments, inner.deadAttachments],
+          [hidden, inner.hidden],
+          [unsupported, inner.unsupported],
+          [errorMacros, inner.errorMacros],
+          [brokenCollapse, inner.brokenCollapse],
+        ] as const) {
+          for (const item of from) into.add(item);
+        }
+        const label = args?.split(",")[0]?.trim() || "顯示";
+        html = `<details class="collapse"><summary>${escapeAttr(label).replaceAll("x%x%", "&#38;")}</summary><div>${inner.html}</div></details>`;
+      }
+      return `\uE000${macros.push({ raw, html }) - 1}\uE001`;
+    });
+  }
+
+  /** 放回巨集。`<pre>`／`<code>` 裡與標籤屬性裡的不執行，照原文。 */
+  function putMacros(html: string): string {
+    let off = 0;
+    const literal = (i: string) => escapeAttr(unescapeText(macros[Number(i)]!.raw)).replaceAll("x%x%", "&#38;");
+    return html.replace(HELD, (part: string, alone: string | undefined, inline: string | undefined) => {
+      const i = alone ?? inline;
+      if (i === undefined) {
+        const tag = /^<(\/?)(?:pre|code)\b/i.exec(part);
+        if (tag) off += tag[1] ? -1 : 1;
+        return part.replace(/\uE000(\d+)\uE001/g, (_all, n: string) => literal(n));
+      }
+      const macro = macros[Number(i)]!;
+      // 摺疊區塊是區塊元素，不能包在 <p> 裡
+      if (off === 0 && macro.html !== undefined) return macro.html;
+      if (off === 0) errorMacros.add(unescapeText(macro.raw));
+      return alone === undefined ? literal(i) : `<p>${literal(i)}</p>`;
     });
   }
 
@@ -417,7 +475,8 @@ export function renderTextile(source: string, opts: TextileOptions = {}): Textil
           return `${before}<a class="attachment">${escapeText(filename)}</a>`;
         },
       );
-      for (const m of part.matchAll(/!?\{\{\w+.*?\}\}|!?\[\[[^\]\n]+\]\]/g)) if (!m[0].startsWith("!")) unsupported.add(unescapeText(m[0]));
+      for (const m of part.matchAll(/(?<!!)\{\{collapse\b[^\n]*/gi)) brokenCollapse.add(unescapeText(m[0]));
+      for (const m of part.matchAll(/!?\{\{(?!collapse\b)\w+.*?\}\}|!?\[\[[^\]\n]+\]\]/gi)) if (!m[0].startsWith("!")) unsupported.add(unescapeText(m[0]));
       const body = out.slice(lead.length, follow ? -1 : undefined);
       for (const m of body.matchAll(/(?<![\w!])attachment:(?:"[^"]+"|[^ \t\r\n<>]+)/g)) deadAttachments.add(unescapeText(m[0]));
       return body;
@@ -426,7 +485,7 @@ export function renderTextile(source: string, opts: TextileOptions = {}): Textil
 
   let text = source.replace(/&(?![#a-z0-9]+;)/gi, "x%x%");
   text = text.replace(/\r\n?/g, "\n").replaceAll("\t", "    ").replace(/^ +$/gm, "").replace(/\n{3,}/g, "\n\n").replace(/"$/gm, '" ');
-  text = ripOffTags(flushLeft(text));
+  text = ripOffTags(holdMacros(flushLeft(text)));
   text = text.replace(/(^|[ \t\r\n])==([^=]+.*?)==([ \t\r\n]|$)?/gm, (_all, a: string, b: string, c: string | undefined) => `${a}<notextile>${b}</notextile>${c ?? ""}`);
   text = text.replace(/<(\/?([!\w]+)[^<>\n]*)(>?)/g, (all: string, body: string, name: string, end: string) =>
     ALLOWED_TAGS.has(name) ? all : `&lt;${body}${end ? "&gt;" : ""}`,
@@ -439,8 +498,16 @@ export function renderTextile(source: string, opts: TextileOptions = {}): Textil
   // 屬性裡可能還有抽走的屬性，由後往前放回
   for (let i = shelf.length - 1; i >= 0; i--) text = text.replaceAll(` :redsh#${i}:`, () => shelf[i]!);
   text = references(text.replace(/<\/?notextile>/g, ""));
-  text = strip(text.replaceAll("x%x%", "&#38;"));
-  return { html: text, missingImages: [...missingImages], deadAttachments: [...deadAttachments], hidden: [...hidden], unsupported: [...unsupported] };
+  text = putMacros(strip(text.replaceAll("x%x%", "&#38;")));
+  return {
+    html: text,
+    missingImages: [...missingImages],
+    deadAttachments: [...deadAttachments],
+    hidden: [...hidden],
+    unsupported: [...unsupported],
+    errorMacros: [...errorMacros],
+    brokenCollapse: [...brokenCollapse],
+  };
 }
 
 /** 整段都縮排時往左推齊。 */

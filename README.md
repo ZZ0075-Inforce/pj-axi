@@ -117,9 +117,14 @@ pj-axi time create --plan entries.json --apply    # 送出
 pj-axi issue update --plan plan.json --html preview.html
 ```
 
-- 送出後會破圖的嵌圖、不會變成連結的附件、會被吃掉的文字，列在網頁上方與輸出的 `displayWarnings`。
-- 這是本機模擬：程式碼沒有上色，巨集（`{{…}}`）與 wiki 連結（`[[…]]`）不模擬、只提醒。
+- `{{collapse}}` 摺疊區塊顯示成可展開的區塊。
+- 送出後會破圖的嵌圖、不會變成連結的附件、會被吃掉的文字、會變成錯誤框的 `{{child_pages}}`／`{{include}}`、格式不對的摺疊區塊，列在網頁上方與輸出的 `displayWarnings`。
+- 這是本機模擬：程式碼沒有上色，其他巨集（`{{toc}}` 等）與 wiki 連結（`[[…]]`）不模擬、只提醒。
 - 檔案裡有 issue 內容與附件圖片，看完自行刪除。已存在而且不是 pj-axi 產生的檔案不會被覆寫。
+
+`upload --to description` 上傳的 `.html`／`.htm` 在概述裡寫成下載連結（點了就下載，不開 LawPJ 的檢視頁）；附件編號上傳時才決定，預覽以「（附件編號）」代替。其他非圖片檔寫成 `attachment:"檔名"`。
+
+概述與討論常用的寫法：`#214808` 連到 issue、清單裡用 `##214808` 帶出標題、`#214808-3` 指到某則討論；長紀錄收進摺疊區塊（`{{collapse(標題)` 換行、內文、`}}` 自成一行）。`[[Wiki 頁]]` 在 issue 上不會變成連結。
 
 例：相關任務（直接給 issue 編號，不用 plan 檔）
 

@@ -130,3 +130,28 @@ it("一長串括號或等號不會卡住", () => {
   renderTextile(`${"(".repeat(2000)} x\n\n${"<>=".repeat(700)} y`);
   expect(Date.now() - t).toBeLessThan(2000);
 });
+
+// 期望值是 LawPJ（Redmine 4.0）的巨集規則：{{ 之後換行、}} 自成一行才是區塊；<pre>／@…@ 裡不執行
+describe("摺疊區塊巨集", () => {
+  it("顯示成可展開區塊，內文照語法轉換；沒給標題時是「顯示」", () => {
+    expect(html("前\n\n{{collapse(看紀錄, 收起)\nh5. 小標\n\n* 甲\n}}\n\n後")).toBe(
+      '<p>前</p><details class="collapse"><summary>看紀錄</summary><div><h5>小標</h5><ul><li>甲</li></ul></div></details><p>後</p>',
+    );
+    expect(html("{{collapse\r\n乙\r\n}}")).toBe('<details class="collapse"><summary>顯示</summary><div><p>乙</p></div></details>');
+  });
+
+  it("<pre>、@…@ 與 ! 開頭的照原文，不展開也不提醒", () => {
+    const r = renderTextile("<pre>\n{{collapse\nx\n}}\n{{child_pages}}\n</pre>\n\n寫 @{{include(a)}}@\n\n!{{child_pages}}");
+    expect(r.html).not.toContain("<details");
+    expect(r.html).toContain("<pre>\n{{collapse\nx\n}}\n{{child_pages}}\n</pre>");
+    expect(r.html).toContain("<code>{{include(a)}}</code>");
+    expect([r.errorMacros, r.brokenCollapse, r.unsupported]).toEqual([[], [], []]);
+  });
+
+  it("寫在同一行的 collapse 不是區塊；區塊裡的提醒也收得到", () => {
+    expect(renderTextile("{{collapse(甲) 乙}}").brokenCollapse).toEqual(["{{collapse(甲) 乙}}"]);
+    const r = renderTextile("{{collapse\n!沒有.png!\n{{child_pages}}\n}}", { image: () => undefined });
+    expect(r.missingImages).toEqual(["沒有.png"]);
+    expect(r.errorMacros).toEqual(["{{child_pages}}"]);
+  });
+});

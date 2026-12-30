@@ -50,6 +50,21 @@ argument-hint: "ITXXX-XXX 或 #issue-id＋要做什麼（查規格／查工時�
 3. 組 `pj-axi time create --plan` 的 plan（格式見 `--help`），照**確認閘**預覽→確認→`--apply`。預覽有 `warnings`（疑似重複登，或沒查到當天已登時數）時，先給使用者看，由使用者決定要不要登。
 4. 有失敗時：**成功的幾筆已經登入，整份 plan 重跑會重複登工時**。照 `help[]` 查 plan 裡那幾天的工時，只把失敗與未送出的重組成新 plan；`結果不明` 那筆照「疑難排解」先查。
 
+## 概述與討論的寫法（Textile）
+
+- 連到 issue：句子裡寫 `#214808`；清單裡一行一張時寫 `##214808`，會顯示追蹤類型與標題。指到某則討論寫 `#214808-3`。
+- 長的紀錄（log、查詢結果、逐步過程）收進摺疊區塊，結論留在外面。`{{collapse(標題)` 後面要換行，`}}` 自成一行，裡面不能再放摺疊區塊：
+  ```
+  {{collapse(執行紀錄)
+  <pre><code class="sql">
+  select * from dual;
+  </code></pre>
+  }}
+  ```
+- 程式碼用 `<pre><code class="語言">` 標語言。
+- 不要用 `[[頁面]]`、`{{child_pages}}`、`{{include(…)}}`：在 issue 上不是照原文顯示，就是紅色錯誤框。
+- 附件：`attachment:"檔名"` 只能指同一張單的附件，引號要加。HTML 檔用它只會開 LawPJ 的檢視頁，要讓人點了下載就寫 `"檔名":<LawPJ 網址>/attachments/download/<附件編號>/<編碼後檔名>`（附件編號看 `issue get --attachments`）；`upload --to description` 會自動寫成這樣。
+
 ## 名詞定義（務必先記，這是過去最常踩的雷）
 
 - **需求單 ＝ 專案 ＝ project ＝ pj ＝ `ITX###-###` 代號**——全是同一個東西（Redmine 的一個 project）。使用者講「需求單」「單號」「pj」「專案」「ITG026-040」時，指的都是它。

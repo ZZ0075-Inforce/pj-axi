@@ -90,6 +90,7 @@ sub,sup{position:relative;font-size:75%;line-height:0;vertical-align:baseline}su
 .added{box-shadow:-6px 0 0 #00c8a9}
 .broken-image{display:inline-block;border:1px dashed #ae1400;color:#ae1400;padding:6px 12px}
 .broken-image::before{content:"破圖："}
+.collapse summary{color:#ae1400}
 details{margin-top:12px}summary{cursor:pointer}
 `.trim();
 
@@ -156,6 +157,8 @@ function warningsOf(results: TextileResult[], failed: string[]): string[] {
     ...failed.map((n) => `預覽沒抓到圖片 ${n}：附件存在，送出後應該看得到`),
     ...all((r) => r.deadAttachments).map((n) => `不會變成連結：${n}（檔名要加雙引號，例 attachment:"報告.html"，而且附件要先存在）`),
     ...all((r) => r.hidden).map((n) => `括號內容會看不到：${n}（被當成縮寫說明；用 <pre> 或 @…@ 包起來）`),
+    ...all((r) => r.errorMacros).map((n) => `網頁上會出現紅色錯誤框：${n}`),
+    ...all((r) => r.brokenCollapse).map((n) => `不會變成摺疊區塊：${n}（{{collapse(標題) 後面要換行，}} 要自成一行）`),
     ...all((r) => r.unsupported).map((n) => `預覽沒有模擬這個語法，網頁上會不一樣：${n}`),
   ];
 }
