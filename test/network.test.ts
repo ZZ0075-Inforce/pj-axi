@@ -174,7 +174,7 @@ describe("寫入送出後才斷線：結果不明", () => {
     const plan = file("entries.json", { entries: [{ issue_id: 50, hours: 1, activity_id: 9, comments: "測試", spent_on: "2026-12-22" }] });
     const fetch = routes({
       "GET /enumerations/time_entry_activities.json": { body: { time_entry_activities: [{ id: 9, name: "開發" }] } },
-      "GET /issues/50.json": { body: issue(50, "父") },
+      "GET /issues.json": { body: { issues: [issue(50, "父").issue], total_count: 1 } },
       "POST /time_entries.json": dropped,
     });
     const { code, out } = await run(["time", "create", "--plan", plan, "--apply"], fetch);
@@ -368,7 +368,7 @@ const WAIT = "伺服器可能還在處理，隔幾分鐘再查一次，兩次都
 const activities: Route = { body: { time_entry_activities: [{ id: 9, name: "開發" }] } };
 const timeRoutes = (post: Route): Record<string, Route> => ({
   "GET /enumerations/time_entry_activities.json": activities,
-  "GET /issues/50.json": { body: issue(50, "父") },
+  "GET /issues.json": { body: { issues: [issue(50, "父").issue], total_count: 1 } },
   "POST /time_entries.json": post,
 });
 const entriesPlan = (...dates: string[]) =>

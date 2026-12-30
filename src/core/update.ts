@@ -13,6 +13,7 @@ import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, UNVERIFIED_WRITE 
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock, descriptionBase } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
+import { CONCURRENCY, mapLimit } from "./map-limit.ts";
 import { badValue, rejectUnknownKeys, toNumber } from "./plan.ts";
 import { assignableNames, findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
 
@@ -179,7 +180,7 @@ function checkDescriptionBase(t: ValidUpdate, current: string): void {
 const appendBlock = (login: string, text: string) => buildAppendBlock({ date: todayLocal(), login, parts: [text] });
 
 /**
- * 逐筆取現況、把 id 換成名稱給人核對（不發任何 PUT）。
+ * 取每張的現況、把 id 換成名稱給人核對（不發任何 PUT）。同時查幾張；回傳照 `targets` 順序，多張擋下時報順序最前的那張。
  * 指派對象不在這張 issue 的可指派清單時直接擋下——送出去會被 422，而錯誤訊息看不出原因。
  * 可指派清單（含群組）優先用 Easy 的 assignable_users；查不到才退回專案成員。
  * 狀態不在這張 issue 的允許清單裡也直接擋下——送出去會被**靜默忽略**（見檔頭）。
@@ -190,9 +191,9 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
   const statuses = await listStatuses(client);
   const login = await loginFor(client, targets);
   const priorities = targets.some((t) => t.fields.priority_id !== undefined) ? await listPriorities(client) : [];
-  const memberCache = new Map<number, Map<number, string>>();
-  const out: UpdatePreview[] = [];
-  for (const t of targets) {
+  // 存 promise：同一專案的幾張同時走到這裡時，成員名單也只查一次
+  const memberCache = new Map<number, Promise<Map<number, string>>>();
+  return mapLimit(targets, CONCURRENCY, async (t): Promise<UpdatePreview> => {
     const issue = await getIssue(client, t.key);
     checkDescriptionBase(t, issue.description);
     const after: UpdatePreview["after"] = {};
@@ -220,9 +221,9 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
       } else {
         const pid = issue.project.id;
         if (!memberCache.has(pid)) {
-          memberCache.set(pid, new Map((await listMembers(client, pid)).map((m) => [m.userId, m.name])));
+          memberCache.set(pid, listMembers(client, pid).then((ms) => new Map(ms.map((m) => [m.userId, m.name]))));
         }
-        names = memberCache.get(pid)!;
+        names = await memberCache.get(pid)!;
       }
       const name = names.get(t.fields.assigned_to_id);
       if (!name) {
@@ -239,7 +240,7 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
     if (t.fields.done_ratio !== undefined) after.doneRatio = t.fields.done_ratio;
     if (t.fields.description !== undefined) after.description = t.fields.description;
     if (t.fields.description_append !== undefined) after.descriptionAppend = appendBlock(login, t.fields.description_append);
-    out.push({
+    return {
       key: t.key,
       url: issue.url,
       subject: issue.subject,
@@ -258,9 +259,8 @@ export async function previewUpdates(client: Client, targets: ValidUpdate[]): Pr
       after,
       notes: t.fields.notes,
       fields: t.fields,
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /** 換行統一成 LF、去掉尾端空白後比較（伺服器可能存成 CRLF）。 */

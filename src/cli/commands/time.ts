@@ -181,8 +181,13 @@ export const timeCreate: Command = {
       if (!a) throw new LawpjError("invalid_input", `activity_id ${id} 不存在；用 pj-axi ref activities 查`);
       return a.name;
     };
-    const subjects = new Map<number, string>();
-    for (const id of new Set(entries.map((e) => e.issueId))) subjects.set(id, (await getIssue(c.client, id)).subject);
+    const ids = [...new Set(entries.map((e) => e.issueId))];
+    const subjects = await issueSubjects(c.client, ids);
+    // 清單查詢對看不到或不存在的單只是不回、不報錯，要自己對出缺哪幾張
+    const missing = ids.filter((id) => !subjects.has(id));
+    if (missing.length) {
+      throw new LawpjError("not_found", `這些 issue 查無或沒有權限：${missing.join(", ")}`, { hint: "整份 plan 都沒有登；確認 issue_id。" });
+    }
     const rows = entries.map((e) => ({ date: e.spentOn, issue: e.issueId, subject: subjects.get(e.issueId) ?? "", hours: e.hours, activity: actName(e.activityId), comments: e.comments }));
     const total = roundHours(entries.reduce((s, e) => s + e.hours, 0));
     // 要在寫入前查：寫完才查，剛登的這幾筆會被當成重複
