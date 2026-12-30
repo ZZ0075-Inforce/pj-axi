@@ -79,11 +79,34 @@ describe("issue create 的 plan 格式錯就整批不送", () => {
     expect(r.writes).toEqual([]);
   });
 
+  // 意圖來源：物件硬轉成字串會以 "[object Object]" 建進 LawPJ，而 issue 刪不掉
+  it.each([
+    { title: "subject 給物件", node: { subject: { text: "子任務" } }, says: ["subject", "字串", "子任務"] },
+    { title: "subject 給數字", node: { subject: 20261230 }, says: ["subject", "字串", "20261230"] },
+    { title: "description 給物件", node: { description: { text: "內文" } }, says: ["「子」", "description", "字串", "內文"] },
+    { title: "description 給陣列", node: { description: ["第一行", "第二行"] }, says: ["「子」", "description", "字串", "第二行"] },
+  ])("$title", async ({ node, says }) => {
+    const r = await apply("create", plan(node));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("invalid_input");
+    for (const s of says) expect(r.out).toContain(s);
+    expect(r.writes).toEqual([]);
+  });
+
+  it.each(["", null])("subject 給 %j 是沒填，回缺少 subject", async (empty) => {
+    const r = await apply("create", plan({ subject: empty }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("有節點缺少 subject");
+    expect(r.writes).toEqual([]);
+  });
+
   it.each(["", null])("選填欄位給 %j 當沒填，照樣建立", async (empty) => {
     const r = await apply("create", {
       mode: "issue",
       key: 214808,
-      tree: [{ subject: "子", estimated_hours: empty, start_date: empty, due_date: empty, assigned_to_id: empty, priority_id: empty }],
+      tree: [
+        { subject: "子", description: empty, estimated_hours: empty, start_date: empty, due_date: empty, assigned_to_id: empty, priority_id: empty },
+      ],
     });
     expect(r.code).toBe(0);
     expect(r.writes).toHaveLength(1);
