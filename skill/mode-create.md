@@ -44,7 +44,9 @@ requirement 模式一定要 `tracker_id`：跑 `pj-axi ref trackers`，把選項
 pj-axi issue create --plan "<plan.json>" --html "<scratchpad>/pj-preview.html"
 ```
 
-指令會解析目標（requirement → 專案名＋id；issue → 父 issue 的專案／tracker／subject）並驗證整棵樹，**不建立任何 issue**。把輸出完整呈現給使用者：`target`（專案、tracker、父 issue）、`tree`（縮排顯示層級與各筆欄位，含指派對象的人名）、`warnings`（指派對象沒有檢查等）。plan 有不認得的鍵或值的格式不對時指令直接報錯、一張都不建，照訊息改 plan。
+指令會解析目標（requirement → 專案名＋id；issue → 父 issue 的專案／tracker／subject）並驗證整棵樹，**不建立任何 issue**。把輸出完整呈現給使用者：`target`（專案、tracker、父 issue）、`tree`（縮排顯示層級與各筆欄位，含指派對象的人名）、`duplicates`（目標底下已有的同名單）、`warnings`（指派對象沒有檢查、沒有檢查同名等）。plan 有不認得的鍵或值的格式不對時指令直接報錯、一張都不建，照訊息改 plan。
+
+**有同名單時**（預覽出現 `duplicates`，或 `--apply` 回「已有同名的單」）：先把那幾張的編號、狀態與網址給使用者看，多半是前一次已經建過。**不要自己加 `--allow-duplicate`**；使用者看過後明確說要再建一張同名的，才加。只缺其中幾筆就把已有的從 plan 拿掉（要補子任務改用 `issue` 模式、`key` 用已有單的編號）。`warnings` 寫「沒有檢查同名」時是查詢失敗、不是沒有同名：告訴使用者，先用 `pj-axi issue list` 查過再建。
 
 依 `SKILL.md` 的**確認閘**取得使用者明確確認後才進 Step 3。要改大綱／欄位／tracker 就回 Step 1。
 

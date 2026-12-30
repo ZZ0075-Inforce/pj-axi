@@ -4,7 +4,7 @@
 import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, unknownWriteError } from "./client.ts";
 import { isDate } from "./dates.ts";
 import { isMilestoneTracker } from "./milestones.ts";
-import { currentUser, getIssue, issueUrl, normalizeIssue } from "./issues.ts";
+import { currentUser, getIssue, type Issue, issueUrl, listIssues, normalizeIssue } from "./issues.ts";
 import { badValue, rejectUnknownKeys, toNumber } from "./plan.ts";
 import { isRequirementCode, resolveProject } from "./projects.ts";
 import { assignableNames, findPriority, listAssignable, listPriorities, listTrackers, membershipNames } from "./ref.ts";
@@ -187,6 +187,24 @@ export async function resolveCreateTarget(client: Client, plan: ValidCreatePlan)
     defaultAssigneeName: me.name,
     ...priority,
   };
+}
+
+/**
+ * 目標底下（父單的直接子單；需求單模式是這個專案的頂層）任何狀態的 issue 中，標題和 plan 頂層節點完全相同的。
+ * 抓完所有分頁：漏看一張就可能多建一套刪不掉的 issue。查詢失敗照樣丟錯，由呼叫端說明沒有檢查。
+ */
+export async function findSameSubjectIssues(client: Client, plan: ValidCreatePlan, target: CreateTarget): Promise<Issue[]> {
+  const parentId = target.parentIssueId;
+  const { issues } = await listIssues(client, {
+    ...(parentId ? { parentId } : { projectId: target.projectId }),
+    status: "all",
+    limit: Number.POSITIVE_INFINITY,
+  });
+  const subjects = new Set(plan.tree.map((n) => n.fields.subject));
+  // project_id 篩選會連子專案的一起回，頂層要在這裡挑
+  return issues.filter(
+    (i) => i.parentId === parentId && (parentId !== undefined || i.project.id === target.projectId) && subjects.has(i.subject.trim()),
+  );
 }
 
 const explicitAssignees = (tree: ValidNode[]): { subject: string; id: number }[] =>
