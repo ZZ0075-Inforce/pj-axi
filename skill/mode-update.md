@@ -12,7 +12,7 @@
 
 **目標**：6 位數 issue id，一次可多筆（實務上常一次回好幾張）。
 
-**可改欄位**（白名單，其餘會被列進 `warnings` 並略過）：
+**可改欄位**（白名單；plan 有其他的鍵或值的格式不對，整份直接報錯、一筆都不送）：
 
 | 欄位 | 說明 |
 |---|---|
@@ -94,7 +94,6 @@ pj-axi issue update --plan "<plan.json>" --html "<scratchpad>/pj-preview.html"
 - `targets` 表：每筆 `id`、`subject`、`tracker`，以及 `before → after`（狀態、優先級、指派、日期、預估）
 - `notes` 表：完整討論內文（讓使用者看過措辭再送）
 - `descriptions` 表：有動概述時列出原文與新內容。`mode: 附加到最下方` 的 `after` 是要接上的那一段（含統一小標題）；`mode: 整段取代` 的 `after` 是整段新概述——這種要特別提醒使用者原文會被蓋掉
-- `warnings`（被略過的欄位等）
 
 依 `SKILL.md` 的**確認閘**取得使用者明確確認後才進 U4。要改措辭或欄位就回 U1。
 

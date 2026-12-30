@@ -12,6 +12,7 @@ import { type Client, HELD_BACK, isUnknownOutcome, LawpjError, UNVERIFIED_WRITE 
 import { isDate, todayLocal } from "./dates.ts";
 import { appendLanded, appendToDescription, buildAppendBlock } from "./description.ts";
 import { currentUser, getIssue, type Issue } from "./issues.ts";
+import { badValue, rejectUnknownKeys, toNumber } from "./plan.ts";
 import { assignableNames, findPriority, listAllowedStatuses, listAssignable, listMembers, listPriorities, listStatuses } from "./ref.ts";
 
 export const UPDATE_FIELDS = [
@@ -48,17 +49,20 @@ export type UpdateFields = {
 
 export type ValidUpdate = { key: number; fields: UpdateFields };
 
-/** 驗證更新用 plan（純函式）：每筆要有 key 且至少一個可改欄位；白名單外的欄位列進 warnings 並略過。 */
-export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; warnings: string[] } {
+/** 驗證更新用 plan（純函式）：每筆要有 key 且至少一個可改欄位；不認得的鍵或格式錯就整份擋下。 */
+export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[] } {
   const p = (plan ?? {}) as Record<string, unknown>;
+  rejectUnknownKeys("plan ", p, ["targets"]);
   if (!Array.isArray(p.targets) || p.targets.length === 0) {
     throw new LawpjError("invalid_input", "plan.targets 為空，沒有要更新的 issue");
   }
-  const warnings: string[] = [];
-  const targets = p.targets.map((raw) => {
+  const targets = p.targets.map((raw, i) => {
     const t = (raw ?? {}) as Record<string, unknown>;
-    const key = Number(String(t.key ?? "").replace("#", ""));
-    if (!Number.isInteger(key) || key <= 0) throw new LawpjError("invalid_input", `target.key 要是 issue 編號：${String(t.key)}`);
+    const key = toNumber(typeof t.key === "string" ? t.key.replace("#", "") : t.key);
+    const valid = Number.isInteger(key) && key > 0;
+    // 先查鍵名：key 打錯時，指出打錯的字比「key 要是 issue 編號」有用
+    rejectUnknownKeys(valid ? `#${key} ` : `targets[${i}] `, t, ["key", ...UPDATE_FIELDS]);
+    if (!valid) throw badValue(`targets[${i}] 的 key`, " issue 編號", t.key);
     const fields: UpdateFields = {};
     // 明確給了空值＝想清空；略過它再回 ok，呼叫端會以為清掉了
     for (const k of UPDATE_FIELDS) {
@@ -67,45 +71,52 @@ export function validateUpdatePlan(plan: unknown): { targets: ValidUpdate[]; war
       const label = k === "subject" ? "標題" : k === "description" ? "概述" : "";
       throw new LawpjError("invalid_input", `#${key} 的 ${k} 是空的：不支援清空${label}欄位 ${k}；不改它就整個拿掉`);
     }
-    if (t.subject !== undefined) fields.subject = String(t.subject).trim();
-    const notes = String(t.notes ?? "").trim();
-    if (notes) fields.notes = notes;
+    // 型別不對不能硬轉：物件會變成 "[object Object]" 寫進 LawPJ
+    const text = (k: "subject" | "notes" | "description" | "description_append") => {
+      const v = t[k];
+      if (v === undefined || typeof v === "string") return v;
+      throw badValue(`#${key} 的 ${k}`, "字串", v);
+    };
+    const subject = text("subject");
+    if (subject !== undefined) fields.subject = subject.trim();
+    const notes = text("notes");
+    if (notes !== undefined) fields.notes = notes.trim();
     for (const k of ["status_id", "priority_id", "assigned_to_id", "done_ratio"] as const) {
       if (t[k] === undefined) continue;
-      const v = Number(t[k]);
-      if (Number.isInteger(v)) fields[k] = v;
-      else warnings.push(`#${key} 的 ${k} 不是整數，已略過：${String(t[k])}`);
+      const v = toNumber(t[k]);
+      if (!Number.isInteger(v)) throw badValue(`#${key} 的 ${k}`, "整數", t[k]);
+      fields[k] = v;
     }
     if (fields.done_ratio !== undefined && (fields.done_ratio < 0 || fields.done_ratio > 100)) {
       throw new LawpjError("invalid_input", `#${key} 的 done_ratio 要介於 0～100`);
     }
     for (const k of ["start_date", "due_date"] as const) {
-      const v = String(t[k] ?? "").trim();
-      if (!v) continue;
-      if (isDate(v)) fields[k] = v;
-      else warnings.push(`#${key} 的 ${k} 要 YYYY-MM-DD，已略過：${v}`);
+      const v = t[k];
+      if (v === undefined) continue;
+      if (typeof v !== "string" || !isDate(v.trim())) throw badValue(`#${key} 的 ${k}`, " YYYY-MM-DD", v);
+      fields[k] = v.trim();
     }
     if (t.estimated_hours !== undefined) {
-      const h = Number(t.estimated_hours);
-      if (Number.isFinite(h) && h > 0) fields.estimated_hours = h;
-      else warnings.push(`#${key} 的 estimated_hours 不是正數，已略過`);
+      const h = toNumber(t.estimated_hours);
+      if (!Number.isFinite(h) || h <= 0) throw badValue(`#${key} 的 estimated_hours`, "正數", t.estimated_hours);
+      fields.estimated_hours = h;
     }
     // 不 trim 開頭：多行 wiki 語法的縮排要保留
-    if (t.description !== undefined) fields.description = String(t.description).trimEnd();
-    if (t.description_append !== undefined) {
+    const description = text("description");
+    if (description !== undefined) fields.description = description.trimEnd();
+    const append = text("description_append");
+    if (append !== undefined) {
       if (fields.description !== undefined) {
         throw new LawpjError("invalid_input", `#${key} 不能同時給 description（整段取代）與 description_append（附加）`);
       }
-      fields.description_append = String(t.description_append).trim();
+      fields.description_append = append.trim();
     }
-    const unknown = Object.keys(t).filter((k) => k !== "key" && !(UPDATE_FIELDS as readonly string[]).includes(k));
-    if (unknown.length) warnings.push(`#${key} 有不支援的欄位，已略過：${unknown.join(", ")}`);
     if (Object.keys(fields).length === 0) {
       throw new LawpjError("invalid_input", `#${key} 沒有任何可更新的欄位（可用：${UPDATE_FIELDS.join(", ")}）`);
     }
     return { key, fields };
   });
-  return { targets, warnings };
+  return { targets };
 }
 
 export type UpdatePreview = {

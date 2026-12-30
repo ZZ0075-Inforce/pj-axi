@@ -442,7 +442,7 @@ export const issueCreate: Command = {
     const c = ctx();
     const target = await resolveCreateTarget(c.client, plan);
     const assignees = await resolveAssignees(c.client, plan, target);
-    const warnings = assignees.checked ? plan.warnings : [...plan.warnings, "查不到可指派清單，指派對象沒有檢查"];
+    const warnings = assignees.checked ? [] : ["查不到可指派清單，指派對象沒有檢查"];
     const targetOut = compact({
       project: `${target.projectName} (id ${target.projectId})`,
       tracker: `${target.trackerName} (id ${target.trackerId})`,
@@ -517,7 +517,7 @@ export const issueUpdate: Command = {
   async run(ctx, v) {
     const planPath = str(v.plan);
     if (!planPath) throw new UsageError("缺少 --plan", [this.usage]);
-    const { targets, warnings } = validateUpdatePlan(readJson(planPath));
+    const { targets } = validateUpdatePlan(readJson(planPath));
     const c = ctx();
     const previews = await previewUpdates(c.client, targets);
     const rows = previews.map((p) =>
@@ -544,7 +544,7 @@ export const issueUpdate: Command = {
     const notes = previews.filter((p) => p.notes).map((p) => ({ id: p.key, notes: p.notes }));
     if (!bool(v.apply)) {
       const html = await previewPage(c.client, str(v.html), () => previews.map(updateItem));
-      print({ mode: "preview", targets: rows, notes, descriptions, warnings, ...html }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
+      print({ mode: "preview", targets: rows, notes, descriptions, ...html }, ["確認措辭與欄位後同一指令加 --apply 才會送出（討論收不回）"]);
       return;
     }
     const { results, summary } = await applyUpdates(c.client, targets, updateProgress(targets.length));
@@ -555,7 +555,6 @@ export const issueUpdate: Command = {
         results: results.map((r) =>
           compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
-        ...(warnings.length ? { warnings } : {}),
       },
       checkHelp(results) ??
         (summary.fail

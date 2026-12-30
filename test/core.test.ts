@@ -105,17 +105,16 @@ describe("projects", () => {
 });
 
 describe("tree（建立 issue）", () => {
-  it("驗證：requirement 模式要 tracker_id、壞日期進 warnings", () => {
+  it("驗證：requirement 模式要 tracker_id、key 轉大寫、節點含子層都計數", () => {
     expect(() => validateCreatePlan({ mode: "requirement", key: "ITG025-139", tree: [{ subject: "a" }] })).toThrow(/tracker_id/);
     const p = validateCreatePlan({
       mode: "requirement",
       key: "itg025-139",
       tracker_id: 5,
-      tree: [{ subject: "a", start_date: "2026/07/01", children: [{ subject: "b" }] }],
+      tree: [{ subject: "a", children: [{ subject: "b" }] }],
     });
     expect(p.key).toBe("ITG025-139");
     expect(p.nodeCount).toBe(2);
-    expect(p.warnings[0]).toContain("start_date");
   });
 
   it("requirement 模式也接受純數字 project_id，亂打的 key 仍擋", async () => {
@@ -202,11 +201,10 @@ describe("里程碑", () => {
 });
 
 describe("update", () => {
-  it("至少要一個可改欄位、白名單外進 warnings", () => {
+  it("至少要一個可改欄位；# 開頭的 key 與數字字串照收", () => {
     expect(() => validateUpdatePlan({ targets: [{ key: 1 }] })).toThrow(/沒有任何可更新/);
-    const { targets, warnings } = validateUpdatePlan({ targets: [{ key: "#210461", notes: " 已修正 ", status_id: 6, foo: 1 }] });
+    const { targets } = validateUpdatePlan({ targets: [{ key: "#210461", notes: " 已修正 ", status_id: "6" }] });
     expect(targets[0]).toEqual({ key: 210461, fields: { notes: "已修正", status_id: 6 } });
-    expect(warnings[0]).toContain("foo");
   });
 
   it("description 保留開頭縮排與換行、去尾端空白；空白直接擋", () => {
@@ -418,7 +416,6 @@ describe("優先級", () => {
 
   it("update：驗證 priority_id、預覽顯示前後名稱、不存在的 id 擋下", async () => {
     expect(validateUpdatePlan({ targets: [{ key: 7, priority_id: "5" }] }).targets[0]!.fields).toEqual({ priority_id: 5 });
-    expect(validateUpdatePlan({ targets: [{ key: 7, notes: "n", priority_id: "高" }] }).warnings[0]).toContain("priority_id");
     const { fetch } = fakeFetch({
       "GET /issue_statuses.json": { body: { issue_statuses: [] } },
       "GET /enumerations/issue_priorities.json": priorities,
@@ -441,7 +438,6 @@ describe("優先級", () => {
     const plan = (priority_id: unknown) =>
       validateCreatePlan({ mode: "issue", key: 7, tree: [{ subject: "a", priority_id, children: [{ subject: "b" }] }] });
     expect(plan(5).tree[0]!.fields.priority_id).toBe(5);
-    expect(plan("x").warnings[0]).toContain("priority_id");
     const { fetch, calls } = fakeFetch({
       "GET /users/current.json": { body: { user: { id: 651, login: "u" } } },
       "GET /trackers.json": { body: { trackers: [{ id: 5, name: "任務" }] } },
