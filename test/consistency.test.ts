@@ -249,8 +249,8 @@ describe("同名的人看得出編號", () => {
     ],
   };
   const get = (issue: Record<string, unknown>) => run(["issue", "get", "214808"], { "GET /issues/214808.json": { body: { issue } } });
-  const preview = (issue: Record<string, unknown>) =>
-    run(["issue", "update", "--plan", planFile({ targets: [{ key: 214808, assigned_to_id: 703 }] })], {
+  const preview = (issue: Record<string, unknown>, extra: string[] = []) =>
+    run(["issue", "update", "--plan", planFile({ targets: [{ key: 214808, assigned_to_id: 703 }] }), ...extra], {
       "GET /issue_statuses.json": STATUSES,
       "GET /issues/214808.json": { body: { issue } },
       "GET /easy_autocompletes/assignable_users.json": assignable,
@@ -267,6 +267,13 @@ describe("同名的人看得出編號", () => {
     const r = await preview({ ...ISSUE, assigned_to: { id: 702, name: "李小華" } });
     expect(r.code).toBe(0);
     expect(r.out).toContain("李小華 → 李小華 (703)");
+  });
+
+  it("issue update --html 的網頁預覽：新指派對象併列編號", async () => {
+    const file = join(tempDir(), "p.html");
+    const r = await preview({ ...ISSUE, assigned_to: { id: 702, name: "李小華" } }, ["--html", file]);
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toContain('<td class="to">李小華 (703)</td>');
   });
 
   it("沒有指派對象：issue get 不印 assignee", async () => {
