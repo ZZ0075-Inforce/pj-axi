@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
 import {
@@ -306,5 +309,77 @@ describe("cli issue resolve", () => {
     const { out, calls } = await run(["issue", "resolve", "7", "--include-bugs", "--except", "#1", "--apply"], writableRoutes(base));
     expect(out).toContain("mode: applied");
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/issues/3.json"]);
+  });
+
+  // 意圖（PJA-52 核准的第 5 項）：issue resolve 加 --apply 時，不送出預覽沒列過的單
+  const listed = (...issues: ReturnType<typeof raw>[]): Record<string, Route> => ({
+    ...base,
+    "GET /issues.json": { body: { issues, total_count: issues.length } },
+    "GET /easy_autocompletes/allowed_issue_statuses.json": { body: [{ text: "已解決", value: 3 }] },
+  });
+  const bug = raw(3, { tracker: { id: 1, name: "臭蟲" } });
+  const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT").map((c) => c.path);
+  /** help 裡印出的 --apply 指令，照 shell 的雙引號規則切成 argv。 */
+  const printedCommand = (out: string) => {
+    const line = /pj-axi (issue resolve .*--apply)/.exec(out)?.[1] ?? "";
+    return [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!);
+  };
+
+  it("照預覽印出的指令 --apply：預覽後才指派進來的單不送，列在 skipped", async () => {
+    const preview = await run(["issue", "resolve", "7"], listed(raw(1), raw(2)));
+    expect(printedCommand(preview.out)).toEqual(["issue", "resolve", "7", "--only", "1,2", "--apply"]);
+
+    const { code, out, calls } = await run(printedCommand(preview.out), writableRoutes(listed(raw(1), raw(2), raw(4))));
+    expect(code).toBe(0);
+    expect(puts(calls)).toEqual(["/issues/1.json", "/issues/2.json"]);
+    expect(out).toMatch(/skipped\[1\]\{id,subject,reason\}:\n\s+4,s4,沒列在 --only/);
+  });
+
+  it("印出的指令保留 --include-bugs 與含空白的 --notes-file 路徑，--except 排除的不在 --only", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pj axi "));
+    const note = join(dir, "結案 說明.txt");
+    writeFileSync(note, "需求單結案");
+    const preview = await run(["issue", "resolve", "7", "--include-bugs", "--except", "1", "--notes-file", note], listed(raw(1), bug));
+    const argv = printedCommand(preview.out);
+    expect(argv).toEqual(["issue", "resolve", "7", "--include-bugs", "--notes-file", note, "--only", "3", "--apply"]);
+
+    const { calls } = await run(argv, writableRoutes(listed(raw(1), bug)));
+    rmSync(dir, { recursive: true });
+    expect(puts(calls)).toEqual(["/issues/3.json"]);
+    expect(JSON.parse(String(calls.find((c) => c.method === "PUT")!.init.body))).toEqual({ issue: { status_id: 3, notes: "需求單結案" } });
+  });
+
+  it("--apply 的結果表有標題，並印出送出那幾張的提醒", async () => {
+    const child = raw(9, { parent: { id: 1 }, assigned_to: { id: 8, name: "別人" } });
+    const routes = listed(raw(1));
+    routes["GET /issues.json"] = (c) => ({ body: { issues: c.query.get("assigned_to_id") === "me" ? [raw(1)] : [raw(1), child] } });
+    const { out } = await run(["issue", "resolve", "7", "--apply"], writableRoutes(routes));
+    expect(out).toMatch(/results\[1\]\{id,subject,ok,changed\}:\n\s+1,s1,true,status_id/);
+    expect(out).toMatch(/warnings\[1\]:.*#1：底下還有 1 張不是你的未結案子單/);
+  });
+
+  it.each([
+    ["--except 打錯編號", ["--except", "20"], "#20"],
+    ["--only 列了不在候選內的單", ["--only", "1,20"], "#20：不在候選內"],
+    ["--only 列了不能送的單", ["--only", "1,3"], "#3：臭蟲"],
+  ])("%s → --apply 整批不送並說明原因", async (_name, flags, reason) => {
+    const { code, out, calls } = await run(["issue", "resolve", "7", ...flags, "--apply"], writableRoutes(listed(raw(1), bug)));
+    expect(code).toBe(2);
+    expect(out).toContain(reason);
+    expect(puts(calls)).toEqual([]);
+  });
+
+  it("預覽後全部結案了：帶 --only 的 --apply 擋下，不當成沒事", async () => {
+    const { code, out } = await run(["issue", "resolve", "7", "--only", "1", "--apply"], listed());
+    expect(code).toBe(2);
+    expect(out).toContain("#1：不在候選內");
+    expect(out).toContain("預覽後已結案");
+  });
+
+  it("--only 沒給任何編號 → 不退回全部送出", async () => {
+    const { code, out, calls } = await run(["issue", "resolve", "7", "--only", "", "--apply"], writableRoutes(listed(raw(1))));
+    expect(code).toBe(2);
+    expect(out).toContain("--only 沒有給任何 issue 編號");
+    expect(puts(calls)).toEqual([]);
   });
 });

@@ -574,37 +574,52 @@ export const issueUpdate: Command = {
 };
 
 /** 這張會不會送（純判斷，CLI 預覽與 --apply 用同一條）。 */
-function resolveSkipReason(c: ResolveCandidate, includeBugs: boolean, except: Set<number>): string | undefined {
+function resolveSkipReason(c: ResolveCandidate, includeBugs: boolean, except: Set<number>, only: Set<number> | undefined): string | undefined {
   if (c.blocked) return c.blocked;
   if (except.has(c.issue.id)) return "--except 排除";
   if (c.optIn && !includeBugs) return `${c.optIn}（加 --include-bugs）`;
+  if (only && !only.has(c.issue.id)) return "沒列在 --only";
   return undefined;
 }
+
+/** `--except`／`--only` 的 `<id,id>`。 */
+function idList(value: string, name: string): Set<number> {
+  return new Set(
+    value
+      .split(",")
+      .map((s) => s.trim().replace("#", ""))
+      .filter(Boolean)
+      .map((s) => {
+        const n = Number(s);
+        if (!Number.isInteger(n) || n <= 0) throw new UsageError(`--${name} 要是逗號分隔的 issue 編號：${s}`);
+        return n;
+      }),
+  );
+}
+
+// 路徑的反斜線與空白不加引號會被 shell 改掉
+const shellArg = (s: string) => (/^[\w./-]+$/.test(s) ? s : `"${s}"`);
 
 export const issueResolve: Command = {
   name: "issue resolve",
   summary: `需求單做完時，把指派給我的未結案 issue 一次改成「${RESOLVED_STATUS_NAME}」（預設只預覽，--apply 才寫入）`,
-  usage: "pj-axi issue resolve <需求單號|project_id> [--except <id,id>] [--include-bugs] [--notes-file <檔>] [--apply]",
-  options: { except: { type: "string" }, "include-bugs": { type: "boolean" }, "notes-file": { type: "string" }, ...APPLY_OPTION },
+  usage: "pj-axi issue resolve <需求單號|project_id> [--except <id,id>] [--only <id,id>] [--include-bugs] [--notes-file <檔>] [--apply]",
+  options: { except: { type: "string" }, only: { type: "string" }, "include-bugs": { type: "boolean" }, "notes-file": { type: "string" }, ...APPLY_OPTION },
   notes: [
     "只動這張需求單裡指派給你本人的未結案 issue；里程碑、指派給群組或別人的不動（列在 skipped）。子專案的 issue 不算。",
     "workflow 不允許轉已解決的那張不送（預覽 send 欄寫原因）；臭蟲預設不送（慣例是改已修正並轉回開立人），要送加 --include-bugs。",
     "子單先送、父單後送；--apply 會讀回比對，沒生效的列 notApplied。",
+    "預覽的 help 會印出帶 --only 的 --apply 指令：只送列出的那幾張，其餘（含預覽後才指派進來的）列在 skipped。不帶 --only 的 --apply 送出當下所有可送的。",
+    "--apply 時，--only 有不在候選內或不能送的編號、或 --except 有不在候選內的編號，整批不送。",
     "--notes-file 會在每張都貼同一則討論（收不回）——只有使用者明確要求才帶。",
   ],
   async run(ctx, v, pos) {
     const arg = needPositional(pos, 0, "需求單號或 project_id", this.usage);
-    const except = new Set(
-      (str(v.except) ?? "")
-        .split(",")
-        .map((s) => s.trim().replace("#", ""))
-        .filter(Boolean)
-        .map((s) => {
-          const n = Number(s);
-          if (!Number.isInteger(n) || n <= 0) throw new UsageError(`--except 要是逗號分隔的 issue 編號：${s}`);
-          return n;
-        }),
-    );
+    const except = idList(str(v.except) ?? "", "except");
+    const onlyArg = str(v.only);
+    const only = onlyArg === undefined ? undefined : idList(onlyArg, "only");
+    // 空清單若當成沒帶，--apply 會把全部送出
+    if (only?.size === 0) throw new UsageError("--only 沒有給任何 issue 編號", [this.usage]);
     const notesFile = str(v["notes-file"]);
     const notes = notesFile ? readText(notesFile, " --notes-file 指定的檔案").trim() : undefined;
     const c = ctx();
@@ -614,7 +629,7 @@ export const issueResolve: Command = {
     const projectOut = `${projectName} (id ${project.id})`.trim();
     const includeBugs = bool(v["include-bugs"]);
     const rows = preview.candidates.map((x) => {
-      const skip = resolveSkipReason(x, includeBugs, except);
+      const skip = resolveSkipReason(x, includeBugs, except, only);
       return compact({
         id: x.issue.id,
         subject: x.issue.subject,
@@ -626,9 +641,26 @@ export const issueResolve: Command = {
         warning: x.warnings.join("；") || undefined,
       });
     });
-    const toSend = preview.candidates.filter((x) => !resolveSkipReason(x, includeBugs, except)).map((x) => x.issue);
-    const unknownExcept = [...except].filter((id) => !preview.candidates.some((x) => x.issue.id === id));
-    const warnings = unknownExcept.length ? [`--except 裡這些不在候選內：${unknownExcept.join(", ")}`] : [];
+    const sendable = preview.candidates.filter((x) => !resolveSkipReason(x, includeBugs, except, only));
+    const toSend = sendable.map((x) => x.issue);
+    const byId = new Map(preview.candidates.map((x) => [x.issue.id, x]));
+    const notCandidate = (id: number) => {
+      const skipped = preview.skipped.find((s) => s.id === id);
+      return `#${id}：不在候選內（${skipped?.reason ?? "可能打錯編號，也可能預覽後已結案或改派"}）`;
+    };
+    const mismatched = [
+      ...[...except].filter((id) => !byId.has(id)).map((id) => `--except ${notCandidate(id)}`),
+      ...[...(only ?? [])].flatMap((id) => {
+        const x = byId.get(id);
+        if (!x) return [`--only ${notCandidate(id)}`];
+        const skip = resolveSkipReason(x, includeBugs, except, only);
+        return skip ? [`--only #${id}：${skip}`] : [];
+      }),
+    ];
+    // 要在「沒有候選」的回覆之前擋：列出的單全結案時也得說明
+    if (bool(v.apply) && mismatched.length) {
+      throw new UsageError(`清單對不上，整批沒有送出。${mismatched.join("；")}`, ["先不帶 --apply 重新預覽，確認後照預覽印出的指令執行"]);
+    }
     if (preview.candidates.length === 0) {
       print({ project: projectOut, message: "這張需求單沒有指派給你、可改成已解決的未結案 issue", skipped: preview.skipped }, [
         `pj-axi issue list --project ${arg} --status all`,
@@ -636,24 +668,44 @@ export const issueResolve: Command = {
       return;
     }
     if (!bool(v.apply)) {
+      const command = [
+        "pj-axi issue resolve",
+        shellArg(arg),
+        ...(includeBugs ? ["--include-bugs"] : []),
+        ...(notesFile ? ["--notes-file", shellArg(notesFile)] : []),
+        "--only",
+        toSend.map((i) => i.id).join(","),
+        "--apply",
+      ].join(" ");
       print(
-        { mode: "preview", project: projectOut, toStatus: `${preview.status.name.trim()} (id ${preview.status.id})`, willSend: toSend.length, targets: rows, notes: notes ?? "", skipped: preview.skipped, warnings },
+        { mode: "preview", project: projectOut, toStatus: `${preview.status.name.trim()} (id ${preview.status.id})`, willSend: toSend.length, targets: rows, notes: notes ?? "", skipped: preview.skipped, warnings: mismatched },
         toSend.length
-          ? ["確認清單後同一指令加 --apply 才會送出", "要排除某幾張：--except <id,id>"]
+          ? [`確認清單後執行這行才會送出（只送列出的這幾張）：${command}`, "要排除某幾張：加 --except <id,id> 重新預覽"]
           : ["沒有可送的 issue：看 send 欄的原因"],
       );
       return;
     }
     if (toSend.length === 0) throw new UsageError("沒有可送的 issue（先不帶 --apply 看 send 欄的原因）");
     const { results, summary } = await applyResolve(c.client, toSend, preview.status.id, { notes, ...updateProgress(toSend.length) });
+    const warnings = sendable.flatMap((x) => x.warnings.map((w) => `#${x.issue.id}：${w}`));
+    const unlisted = only
+      ? [
+          ...preview.candidates
+            .filter((x) => !only.has(x.issue.id))
+            .map((x) => ({ id: x.issue.id, subject: x.issue.subject, reason: resolveSkipReason(x, includeBugs, except, only)! })),
+          ...preview.skipped,
+        ]
+      : [];
     print(
       {
         mode: "applied",
         project: projectOut,
         summary,
         results: results.map((r) =>
-          compact({ id: r.key, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
+          compact({ id: r.key, subject: byId.get(r.key)!.issue.subject, ok: r.ok, changed: r.changed?.join(" "), notApplied: r.notApplied?.join(" "), error: r.error }),
         ),
+        ...(unlisted.length ? { skipped: unlisted } : {}),
+        ...(warnings.length ? { warnings } : {}),
       },
       checkHelp(results) ??
         (summary.fail
