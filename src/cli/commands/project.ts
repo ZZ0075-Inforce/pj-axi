@@ -14,6 +14,7 @@ import {
   listProjectDocuments,
   matchProjects,
   parseIssueId,
+  linkHtmlDownloads,
   planUploads,
   projectHoursByIssue,
   projectHoursReport,
@@ -215,6 +216,7 @@ export const upload: Command = {
   notes: [
     "--to notes（預設）：有文字時另開一則討論、圖片以 !檔名! 嵌在末尾；沒文字就只掛附件。討論收不回。",
     "--to description：在概述最下方附加「h4. ▼ 截圖補充 日期 login」補充段（文字選填＋嵌圖），不動原有內容、不送討論；寫完會讀回確認原文保留。",
+    "--to description 的 .html／.htm 寫成下載連結（點了就下載）；附件編號上傳時才決定，預覽以「（附件編號）」代替。",
     "可一次給多個檔案：共用同一個小標題（description）或同一則討論（notes），一次 PUT＝一筆變更紀錄；--name 只能搭配單一檔案、最終檔名不可重複。",
     HTML_NOTE,
     "附件會通知關係人。",
@@ -240,17 +242,19 @@ export const upload: Command = {
     const fileInfos = plan.files.map((f, i) => ({ filename: f.filename, contentType: f.contentType, bytes: bytes[i]!.length }));
     const fileOut = fileInfos.length === 1 ? { file: fileInfos[0] } : { files: fileInfos };
     if (!bool(v.apply)) {
+      const filenames = plan.files.map((f) => f.filename);
+      const block = plan.descriptionBlock && linkHtmlDownloads(plan.descriptionBlock, filenames, c.client.baseUrl, filenames.map(() => "（附件編號）"));
+      const linked = block !== plan.descriptionBlock;
       const body: Record<string, unknown> = { mode: "preview", target: plan.target, issue: `#${issue.id} ${issue.subject}（${issue.project.name}）`, ...fileOut };
       if (plan.target === "description") {
-        body.descriptionBlock = plan.descriptionBlock;
+        body.descriptionBlock = block;
         body.originalDescription = issue.description ? truncate(issue.description, 200, bool(v.full)) : "（空白）";
-        body.effect = "補充段接在原概述最下方（中間空一行），原文不動；不送討論";
+        body.effect = `補充段接在原概述最下方（中間空一行），原文不動；不送討論${linked ? "。HTML 附件寫成下載連結，附件編號上傳時才決定" : ""}`;
       } else {
         body.notes = plan.notes ?? "（不附討論，只掛附件）";
       }
       const html = str(v.html);
       if (html) {
-        const block = plan.descriptionBlock;
         const page = await writePreviewPage(c.client, html, [
           {
             issueId: issue.id,

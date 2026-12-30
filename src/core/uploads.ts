@@ -75,11 +75,41 @@ export async function attachToIssue(
  * 截圖的概述補充段（純函式）：統一小標題（`buildAppendBlock`）＋選填文字＋附件參照。
  * 圖片用 `!檔名!` 嵌圖、其他檔用 `attachment:"檔名"` 連結。同名附件以最新一個解析。
  * 檔名一定要加雙引號：不加的話，標點後面接中文（`224032-除錯報告.html`）網頁只認到標點前，不會變成連結。
+ * HTML 檔在這裡也是 `attachment:`：下載網址要附件編號，上傳後才由 `linkHtmlDownloads` 換掉。
  */
 export function buildDescriptionBlock(o: { date: string; login: string; text?: string; filename?: string; filenames?: string[] }): string {
   const names = o.filenames ?? (o.filename ? [o.filename] : []);
   const refs = names.map((f) => (guessContentType(f).startsWith("image/") ? `!${f}!` : `attachment:"${f}"`));
   return buildAppendBlock({ date: o.date, login: o.login, parts: [o.text, ...refs] });
+}
+
+/**
+ * 把補充段裡 HTML 附件的 `attachment:"檔名"` 換成下載連結：LawPJ 的 `attachment:` 對 HTML 只開檢視頁，
+ * `/attachments/download/…` 才會下載。`filenames`、`ids` 與產生補充段時的檔案同順序。
+ * 只換結尾那幾行附件參照，使用者自己寫在說明文字裡的不動。
+ */
+export function linkHtmlDownloads(block: string, filenames: string[], baseUrl: string, ids: string[]): string {
+  const lines = block.split("\r\n");
+  const first = lines.length - filenames.length;
+  filenames.forEach((name, i) => {
+    if (!/\.html?$/i.test(name) || lines[first + i] !== `attachment:"${name}"`) return;
+    // encodeURIComponent 留下的括號與 ! 會被 textile 當成語法
+    const path = encodeURIComponent(name).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    lines[first + i] = `"${name}":${baseUrl}/attachments/download/${ids[i]}/${path}`;
+  });
+  return lines.join("\r\n");
+}
+
+/** Redmine 的上傳 token 是「附件編號.雜湊」。 */
+function downloadBlock(client: Client, block: string, tokens: UploadToken[]): string {
+  const ids = tokens.map((t) => {
+    const id = /^(\d+)\./.exec(t.token)?.[1];
+    if (!id && /\.html?$/i.test(t.filename)) {
+      throw new LawpjError("http_error", `從上傳 token 看不出 ${t.filename} 的附件編號，沒有掛附件也沒有改概述`);
+    }
+    return id ?? "";
+  });
+  return linkHtmlDownloads(block, tokens.map((t) => t.filename), client.baseUrl, ids);
 }
 
 export type UploadTarget = "notes" | "description";
@@ -119,8 +149,8 @@ export function planUpload(
 /**
  * 依 `planUpload` 的結果上傳並掛到 issue。
  *
- * description 模式：上傳 → `appendDescription`（讀最新概述 → 接上補充段連同 uploads 一次寫回、
- * 不帶 notes → 讀回核對；不符丟 `http_error`，`details` 附原文／預期／實際）。
+ * description 模式：上傳 → HTML 附件改成下載連結 → `appendDescription`（讀最新概述 → 接上補充段連同 uploads 一次寫回、
+ * 不帶 notes → 讀回核對；不符丟 `http_error`，`details` 附原文／預期／實際）。回傳的 plan 帶實際寫入的補充段。
  */
 export async function uploadToIssue(client: Client, issueId: number, bytes: Uint8Array, plan: UploadPlan): Promise<UploadPlan> {
   const up = await uploadBytes(client, bytes, plan.filename);
@@ -130,10 +160,11 @@ export async function uploadToIssue(client: Client, issueId: number, bytes: Uint
     return plan;
   }
   if (!plan.descriptionBlock) throw new LawpjError("invalid_input", "description 模式缺少 descriptionBlock（請用 planUpload 產生）");
-  await appendDescription(client, issueId, plan.descriptionBlock, {
+  const descriptionBlock = downloadBlock(client, plan.descriptionBlock, [token]);
+  await appendDescription(client, issueId, descriptionBlock, {
     uploads: [{ token: token.token, filename: token.filename, content_type: token.contentType }],
   });
-  return plan;
+  return { ...plan, descriptionBlock };
 }
 
 export type MultiUploadPlan = {
@@ -185,10 +216,11 @@ export async function uploadManyToIssue(client: Client, issueId: number, bytes: 
     return plan;
   }
   if (!plan.descriptionBlock) throw new LawpjError("invalid_input", "description 模式缺少 descriptionBlock（請用 planUploads 產生）");
-  await appendDescription(client, issueId, plan.descriptionBlock, {
+  const descriptionBlock = downloadBlock(client, plan.descriptionBlock, tokens);
+  await appendDescription(client, issueId, descriptionBlock, {
     uploads: tokens.map((t) => ({ token: t.token, filename: t.filename, content_type: t.contentType })),
   });
-  return plan;
+  return { ...plan, descriptionBlock };
 }
 
 export async function getAttachment(client: Client, id: number): Promise<Attachment> {
