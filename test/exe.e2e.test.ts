@@ -16,12 +16,12 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 const routes: Record<string, unknown> = {
   "/users/current.json": { user: { id: 90003, login: "demo-user", firstname: "示範", lastname: "使用者" } },
-  "/issues.json": { issues: [], total_count: 0 },
+  "/issues.json": {
+    issues: [{ id: 214808, subject: "打包檢查", project: { id: 7, name: "範例專案" }, tracker: { id: 5, name: "任務" } }],
+    total_count: 1,
+  },
   "/time_entries.json": { time_entries: [], total_count: 0 },
   "/enumerations/time_entry_activities.json": { time_entry_activities: [{ id: 9, name: "開發" }] },
-  "/issues/214808.json": {
-    issue: { id: 214808, subject: "打包檢查", project: { id: 7, name: "範例專案" }, tracker: { id: 5, name: "任務" } },
-  },
 };
 
 describe.skipIf(!source)("pj-axi.exe", () => {
@@ -110,6 +110,7 @@ describe.skipIf(!source)("pj-axi.exe", () => {
     writeFileSync(plan, JSON.stringify({ entries: [{ issue_id: 214808, hours: 1.5, activity_id: 9, comments: "單元測試", spent_on: "2026-12-23" }] }));
     const { code, out } = await run("time", "create", "--plan", plan);
     expect(out).toContain("mode: preview");
+    expect(out).toContain("打包檢查");
     expect(out).toContain("單元測試");
     expect(code).toBe(0);
     expect(requests.filter((r) => !r.startsWith("GET "))).toEqual([]);
