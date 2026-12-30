@@ -38,9 +38,11 @@ const given = (v: unknown) => v !== undefined && v !== null && !(typeof v === "s
 
 function validateNode(node: unknown): ValidNode {
   const n = (node ?? {}) as Record<string, unknown>;
-  const subject = String(n.subject ?? "").trim();
+  const subject = typeof n.subject === "string" ? n.subject.trim() : "";
   // 先查鍵名：subject 打錯時，指出打錯的字比「缺少 subject」有用
   rejectUnknownKeys(subject ? `「${subject}」` : "有節點", n, NODE_KEYS, "tracker_id" in n ? "；tracker_id 只能寫在 plan 最外層，整批共用" : "");
+  // 型別不對不能硬轉：物件會變成 "[object Object]" 建進 LawPJ
+  if (given(n.subject) && typeof n.subject !== "string") throw badValue("有節點的 subject", "字串", n.subject);
   if (!subject) throw new LawpjError("invalid_input", "有節點缺少 subject");
   if (n.children !== undefined && n.children !== null && !Array.isArray(n.children)) {
     throw new LawpjError("invalid_input", `「${subject}」的 children 要是陣列`);
@@ -60,8 +62,10 @@ function validateNode(node: unknown): ValidNode {
   if (fields.start_date && fields.due_date && fields.start_date > fields.due_date) {
     throw new LawpjError("invalid_input", `「${subject}」起始日晚於結束日`);
   }
-  const desc = String(n.description ?? "").trim();
-  if (desc) fields.description = desc;
+  if (given(n.description)) {
+    if (typeof n.description !== "string") throw badValue(`「${subject}」的 description`, "字串", n.description);
+    fields.description = n.description.trim();
+  }
   for (const k of ["assigned_to_id", "priority_id"] as const) {
     if (!given(n[k])) continue;
     const id = toNumber(n[k]);
