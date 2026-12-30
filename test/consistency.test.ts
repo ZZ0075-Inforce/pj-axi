@@ -240,6 +240,42 @@ describe("attachment get --out", () => {
   });
 });
 
+// 意圖來源：plan 只收使用者編號，同名的人靠名字分不出來，看單與更新預覽要併列編號。
+describe("同名的人看得出編號", () => {
+  const assignable = {
+    body: [
+      ["", ""],
+      { text: "使用者：", children: [{ "702": "李小華" }, { "703": "李小華" }] },
+    ],
+  };
+  const get = (issue: Record<string, unknown>) => run(["issue", "get", "214808"], { "GET /issues/214808.json": { body: { issue } } });
+  const preview = (issue: Record<string, unknown>) =>
+    run(["issue", "update", "--plan", planFile({ targets: [{ key: 214808, assigned_to_id: 703 }] })], {
+      "GET /issue_statuses.json": STATUSES,
+      "GET /issues/214808.json": { body: { issue } },
+      "GET /easy_autocompletes/assignable_users.json": assignable,
+    });
+  const assigned = { ...ISSUE, author: { id: 702, name: "李小華" }, assigned_to: { id: 703, name: "李小華" } };
+
+  it("issue get：開立人員與指派對象併列編號", async () => {
+    const r = await get(assigned);
+    expect(r.out).toContain("author: 李小華 (702)");
+    expect(r.out).toContain("assignee: 李小華 (703)");
+  });
+
+  it("issue update 預覽：新指派對象併列 plan 的編號", async () => {
+    const r = await preview({ ...ISSUE, assigned_to: { id: 702, name: "李小華" } });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("李小華 → 李小華 (703)");
+  });
+
+  it("沒有指派對象：issue get 不印 assignee", async () => {
+    const r = await get(ISSUE);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("assignee");
+  });
+});
+
 describe("issue get --details 的狀態與指派", () => {
   const issue = {
     ...ISSUE,
