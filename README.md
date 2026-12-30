@@ -103,6 +103,8 @@ pj-axi time create --plan entries.json            # 預覽
 pj-axi time create --plan entries.json --apply    # 送出
 ```
 
+預覽另列每天你已登、這次與合計的時數。已登過日期、issue、時數、活動都相同的一筆時列在 `warnings`（`--apply` 也印）；只提醒，不擋。
+
 例：更新 issue（`plan.json`，用 `pj-axi issue update --plan plan.json`）
 
 ```json
